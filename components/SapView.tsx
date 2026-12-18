@@ -77,6 +77,17 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
     </span>
   );
 
+  const SapBtn = ({ children }: { children: ReactNode }) => (
+    <span className="shrink-0 cursor-default rounded-[2px] border border-[#b8a46a] bg-gradient-to-b from-[#fdf3d0] to-[#f0dc9c] px-2.5 py-[3px] text-[12px] text-[#3a3320]" title="SAP button: use it in SAP">
+      {children}
+    </span>
+  );
+
+  const now = new Date();
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const today = `${p2(now.getDate())}.${p2(now.getMonth() + 1)}.${now.getFullYear()}`;
+  const time = `${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`;
+
   const Section = ({ title, children }: { title: string; children: ReactNode }) => (
     <section className="rounded-[3px] border border-[#b7c7d8] bg-[#e9eff6]">
       <h3 className="border-b border-[#b7c7d8] bg-gradient-to-b from-[#dbe5ef] to-[#cfdce9] px-2.5 py-1 text-[13px] font-semibold text-[#2b4a6b]">{title}</h3>
@@ -108,7 +119,7 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
 
   return (
     <div className="overflow-x-auto rounded-xl ring-1 ring-black/10">
-      <div className="min-w-[940px] bg-[#f2f5f9] text-[#14263b]">
+      <div className="min-w-[1040px] bg-[#f2f5f9] text-[#14263b]">
         {/* SAP title bar */}
         <div className="flex items-center gap-3 border-b border-[#b7c7d8] bg-gradient-to-b from-[#f4f7fb] to-[#dfe7f0] px-4 py-2.5">
           <span className="text-[19px] font-bold italic tracking-tight text-[#3a5776]">Gate Entry against PO</span>
@@ -122,7 +133,7 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
             {/* Block A */}
             <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,0.95fr)_minmax(0,1.05fr)_minmax(0,0.8fr)] gap-x-5">
               <div>
-                <Row label="Created on"><Box auto="SAP fills" w="w-32" /></Row>
+                <Row label="Created on"><Box auto={today} w="w-32" /></Row>
                 <Row label="Gate Entry Number"><Box auto="" w="w-36" /></Row>
                 <Row label="Plant"><Box auto="your plant" req w="w-28" /></Row>
                 <Row label="Vendor"><Box k="supplier_name" value={v("supplier_name")} req mono={false} /></Row>
@@ -130,12 +141,12 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
                 <Row label="Vendor Tax Number"><Box auto="from vendor master" /></Row>
               </div>
               <div>
-                <Row label="Time" lw="w-[48px]"><Box auto="SAP fills" /></Row>
+                <Row label="Time" lw="w-[48px]"><Box auto={time} w="w-28" /></Row>
               </div>
               <div>
                 <Row label="Vehicle number"><Box k="vehicle_no" value={v("vehicle_no")} /></Row>
                 <Row label="Transporter"><Box k="transporter" value={v("transporter") || v("transport_mode")} req mono={false} /></Row>
-                <Row label="License No."><Box auto="driver's licence" /></Row>
+                <Row label="License No."><Box auto="driver's licence" /><SapBtn>⊕</SapBtn></Row>
                 <Row label="E-Way Bill No."><Box k="eway_bill_no" value={v("eway_bill_no")} req /></Row>
               </div>
               <div>
@@ -166,19 +177,28 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
                   <div className="mb-1.5 text-[12px] font-semibold text-[#2b4a6b]">List Of Doc&apos;s</div>
                   <div className="grid grid-cols-3 gap-y-1.5">
                     <Check label="Delv.Challan" /><Check label="Vendor Inv." on /><Check label="Excise Inv." /><Check label="Others" />
+                    <span className="col-span-2 h-[22px] rounded-[2px] border border-[#c3d0de] bg-[#eef2f6]" title="Only if Others is ticked" />
                   </div>
                 </div>
                 <Row label="Total Gross value"><Box k="invoice_total" value={v("invoice_total")} req /></Row>
               </div>
               <div>
-                <div className="rounded-[3px] border border-[#b7c7d8] bg-white/50 p-2 text-[12px] text-[#8193a8]">
+                <div className="rounded-[3px] border border-[#b7c7d8] bg-white/50 p-2 text-[12px]">
                   <div className="font-semibold text-[#2b4a6b]">Gate Exit</div>
-                  <div className="mt-1">SAP fills</div>
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[#2b3f55]">
+                    <span className="flex gap-[2px]">
+                      <span className="size-2.5 rounded-full bg-[#d0312d] ring-1 ring-[#8a1f1c]" />
+                      <span className="size-2.5 rounded-full bg-[#e6e9ee] ring-1 ring-[#8193a8]" />
+                      <span className="size-2.5 rounded-full bg-[#e6e9ee] ring-1 ring-[#8193a8]" />
+                    </span>
+                    Gate Exit Not Yet Done
+                  </div>
                 </div>
                 <div className="mt-2 space-y-1 text-[11px] text-[#5b7798]">
                   <div>CGST <span className="font-mono text-[#14263b]">{v("cgst") || "—"}</span> · SGST <span className="font-mono text-[#14263b]">{v("sgst") || "—"}</span></div>
                   {v("igst") && v("igst") !== "0" && <div>IGST <span className="font-mono text-[#14263b]">{v("igst")}</span></div>}
                 </div>
+                <div className="mt-2 flex justify-end"><SapBtn>Scan BarCode</SapBtn></div>
               </div>
             </div>
           </Section>
@@ -189,18 +209,27 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
               <span className="flex items-center gap-2 text-[13px] text-[#2b3f55]">
                 Type <span className="rounded-[2px] border border-[#c3d0de] bg-[#eef2f6] px-2 py-0.5 font-mono text-[12px]">With Purchase Order</span>
               </span>
+              <span className="ml-auto flex items-center gap-1.5">
+                <span className="h-[22px] w-24 rounded-[2px] border border-[#c3d0de] bg-[#eef2f6]" /><SapBtn>SEARCH</SapBtn>
+                <span className="h-[22px] w-24 rounded-[2px] border border-[#c3d0de] bg-[#eef2f6]" /><SapBtn>SEARCH</SapBtn>
+              </span>
               {v("po_date") && <span className="text-[12px] text-[#5b7798]">PO date <span className="font-mono text-[#14263b]">{v("po_date")}</span></span>}
             </div>
 
             <table className="mt-2 w-full table-fixed border-collapse overflow-hidden rounded-[3px] border border-[#b7c7d8] bg-white text-[12.5px]">
               <colgroup>
-                <col className="w-[52px]" /><col className="w-[190px]" /><col /><col className="w-[100px]" />
-                <col className="w-[120px]" /><col className="w-[90px]" /><col className="w-[90px]" /><col className="w-[110px]" />
+                <col className="w-[44px]" /><col className="w-[150px]" /><col /><col className="w-[92px]" />
+                <col className="w-[112px]" /><col className="w-[44px]" /><col className="w-[84px]" /><col className="w-[90px]" />
+                <col className="w-[70px]" /><col className="w-[72px]" /><col className="w-[96px]" />
               </colgroup>
               <thead>
                 <tr className="bg-gradient-to-b from-[#e4ebf3] to-[#d4dfeb] text-left text-[12px] font-semibold text-[#2b3f55]">
-                  {["Item", "Material", "Description", "HSN Code", "Purchase Orde...", "Quantity", "PO Rate", "Amount"].map((h) => (
-                    <th key={h} className="border-r border-[#c9d5e2] px-1.5 py-1.5 font-semibold">{h}</th>
+                  {["Item", "Material", "Description", "HSN Code", "Purchase Orde...", "Item", "PO Rate", "Info Rate (wef to In...", "Open Qty"].map((h, j) => (
+                    <th key={j} className="truncate border-r border-[#c9d5e2] px-1.5 py-1.5 font-semibold" title={h}>{h}</th>
+                  ))}
+                  {/* ponytail: beyond the columns visible in the SAP photo; kept so staff can check qty and amount */}
+                  {["Qty (bill)", "Amount (bill)"].map((h) => (
+                    <th key={h} className="truncate border-r border-[#c9d5e2] bg-[#fff6d6] px-1.5 py-1.5 font-semibold text-[#7a5c00]" title="From the bill, for checking">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -221,14 +250,17 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
                         {v("po_no")}
                       </button>
                     </td>
-                    {cell(i, "qty", it.qty)}
+                    <td className="border-r border-[#c9d5e2] bg-[#eef2f6] px-1.5 font-mono text-[11px] text-[#8193a8]" title="PO line: SAP fills">SAP</td>
                     {cell(i, "rate", it.rate)}
+                    <td className="border-r border-[#c9d5e2] bg-[#eef2f6] px-1.5 font-mono text-[11px] text-[#8193a8]" title="SAP fills">SAP</td>
+                    <td className="border-r border-[#c9d5e2] bg-[#eef2f6] px-1.5 font-mono text-[11px] text-[#8193a8]" title="SAP fills">SAP</td>
+                    {cell(i, "qty", it.qty)}
                     {cell(i, "amount", it.amount)}
                   </tr>
                 ))}
                 {Array.from({ length: Math.max(0, 3 - data.items.length) }, (_, i) => (
                   <tr key={`empty-${i}`} className="h-[28px] border-t border-[#dbe3ec]">
-                    {Array.from({ length: 8 }, (_, j) => <td key={j} className="border-r border-[#c9d5e2]" />)}
+                    {Array.from({ length: 11 }, (_, j) => <td key={j} className="border-r border-[#c9d5e2]" />)}
                   </tr>
                 ))}
               </tbody>
