@@ -10,7 +10,8 @@ export async function GET() {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) return Response.json({ error: error.message }, { status: 500 });
-  return Response.json(data);
+  // The lists never use the photo highlight boxes: don't send them every 5 seconds.
+  return Response.json(data.map((r) => ({ ...r, data: { ...r.data, boxes: undefined } })));
 }
 
 export async function POST(req: Request) {

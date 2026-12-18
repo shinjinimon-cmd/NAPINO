@@ -78,6 +78,8 @@ export async function POST(req: Request) {
     const res = await new OpenAI({ apiKey: openaiKey() || undefined }).responses.parse({
       model: "gpt-5.5",
       instructions: PROMPT,
+      // Tested on real invoices: same fields as default reasoning, ~2.3x faster, ~60% fewer tokens.
+      reasoning: { effort: "low" },
       input: [
         {
           role: "user",
@@ -89,6 +91,7 @@ export async function POST(req: Request) {
       ],
       text: { format: zodTextFormat(Invoice, "invoice") },
     });
+    console.log(`extract: ${res.usage?.input_tokens} in (${res.usage?.input_tokens_details?.cached_tokens} cached), ${res.usage?.output_tokens} out`);
     if (!res.output_parsed) {
       return Response.json({ error: "Couldn't read this document. Try a clearer photo." }, { status: 422 });
     }

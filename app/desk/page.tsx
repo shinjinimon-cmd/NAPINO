@@ -20,8 +20,11 @@ export default function DeskPage() {
         .catch((e) => setError(String(e || "Couldn't load")));
     load();
     // ponytail: 5s polling; swap for Supabase Realtime if it ever feels slow.
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    // Skip while the tab is in the background; refresh the moment it's opened again.
+    const t = setInterval(() => !document.hidden && load(), 5000);
+    const onShow = () => !document.hidden && load();
+    document.addEventListener("visibilitychange", onShow);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
   }, []);
 
   const live = rows?.filter((r) => !r.deleted_at) ?? [];
