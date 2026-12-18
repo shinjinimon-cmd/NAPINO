@@ -4,17 +4,48 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CameraIcon, CheckIcon } from "@/components/ui";
 
 const ERRORS: Record<string, string> = {
-  NotAllowedError: "Camera permission was blocked. Click the camera icon in the address bar, allow it, then try again.",
-  NotFoundError: "No webcam found. Plug one in and try again.",
-  NotReadableError: "The webcam is busy in another app (Zoom, Teams…). Close it and try again.",
+  NotAllowedError: "Camera permission was blocked. Click the camera icon in the address bar, choose Allow, then press Try again.",
+  SecurityError: "Camera permission was blocked. Click the camera icon in the address bar, choose Allow, then press Try again.",
+  NotFoundError: "No webcam found. Plug one in (it can take a few seconds to appear) and press Try again.",
+  NotReadableError: "The webcam is busy in another app (Zoom, Teams, Camera app…). Close it and press Try again.",
+  AbortError: "The webcam didn't start. Unplug it, plug it back in and press Try again.",
+  OverconstrainedError: "This webcam couldn't start. Pick another camera from the list or press Try again.",
 };
 
-/** Full-screen webcam capture for computers. Returns a JPEG data URL. */
+const KEY = "scandesk-camera";
+
+/**
+ * Open a camera, best quality first, then simpler requests so any webcam works:
+ * old/cheap webcams and some drivers reject high-resolution requests, a saved camera may be unplugged.
+ */
+async function openCamera(id: string): Promise<MediaStream> {
+  const dev = id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } };
+  const tries: MediaStreamConstraints[] = [
+    { video: { ...dev, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } } },
+    { video: { ...dev, width: { ideal: 1920 }, height: { ideal: 1080 } } },
+    { video: id ? { deviceId: { exact: id } } : true },
+    { video: true }, // any camera at all
+  ];
+  let last: unknown;
+  for (const t of tries) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ ...t, audio: false });
+    } catch (e) {
+      last = e;
+      const name = (e as DOMException)?.name;
+      if (name === "NotAllowedError" || name === "SecurityError") break; // retrying won't help
+    }
+  }
+  throw last;
+}
+
+/** Full-screen webcam capture. Returns a JPEG data URL. */
 export function Webcam({ onCapture, onClose }: { onCapture: (dataUrl: string) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [deviceId, setDeviceId] = useState("");
+  const [want, setWant] = useState(() => (typeof localStorage !== "undefined" && localStorage.getItem(KEY)) || ""); // camera the user picked
+  const [active, setActive] = useState(""); // camera actually running
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [shot, setShot] = useState("");
@@ -23,41 +54,60 @@ export function Webcam({ onCapture, onClose }: { onCapture: (dataUrl: string) =>
   const [res, setRes] = useState("");
   const [attempt, setAttempt] = useState(0);
 
-  // Start (or switch) the camera; ask for the highest resolution it has, so small print stays readable.
+  const listCameras = useCallback(async () => {
+    const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    setDevices(all.filter((d) => d.kind === "videoinput" && d.deviceId));
+  }, []);
+
+  // Start (or switch) the camera.
   useEffect(() => {
     let cancelled = false;
     setReady(false);
     setError("");
-    navigator.mediaDevices
-      ?.getUserMedia({
-        video: {
-          ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "environment" }),
-          width: { ideal: 3840 },
-          height: { ideal: 2160 },
-        },
-        audio: false,
-      })
+    setRes("");
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError("The webcam only works on the secure (https://) link. Open the site's https address.");
+      return;
+    }
+    openCamera(want)
       .then(async (s) => {
         if (cancelled) return s.getTracks().forEach((t) => t.stop());
         stream.current = s;
-        video.current!.srcObject = s;
-        await video.current!.play().catch(() => {});
-        const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-        setDevices(cams);
-        const set = s.getVideoTracks()[0]?.getSettings();
-        if (!deviceId && set?.deviceId) setDeviceId(set.deviceId);
-        setRes(set?.width ? `${set.width}×${set.height}` : "");
+        const track = s.getVideoTracks()[0];
+        track.onended = () => !cancelled && setError("The webcam was disconnected. Plug it back in and press Try again.");
+        const v = video.current!;
+        v.srcObject = s;
+        await v.play().catch(() => {});
+        const set = track.getSettings();
+        setActive(set.deviceId ?? "");
+        if (set.deviceId) localStorage.setItem(KEY, set.deviceId);
+        await listCameras(); // labels are only available after permission
+        // Some webcams connect but never send a picture: wait up to 6s for the first frame.
+        for (let i = 0; i < 30 && !v.videoWidth && !cancelled; i++) await new Promise((r) => setTimeout(r, 200));
+        if (cancelled) return;
+        if (!v.videoWidth) return setError("This camera isn't sending a picture. Pick another camera from the list, or replug it and press Try again.");
+        setRes(`${v.videoWidth}×${v.videoHeight}`);
         setReady(true);
       })
-      .catch((e: DOMException) => setError(ERRORS[e?.name] ?? `Couldn't open the webcam (${e?.name || "unknown"}).`));
-    if (!navigator.mediaDevices) setError("This browser can't use the webcam here. Open the site over https.");
+      .catch((e: DOMException) => {
+        if (cancelled) return;
+        localStorage.removeItem(KEY);
+        setError(ERRORS[e?.name] ?? `Couldn't open the webcam (${e?.name || "unknown error"}). Press Try again.`);
+        listCameras();
+      });
     return () => {
       cancelled = true;
       stream.current?.getTracks().forEach((t) => t.stop());
       stream.current = null;
     };
-  }, [deviceId, attempt]);
+  }, [want, attempt, listCameras]);
 
+  // Webcam plugged in or out while the screen is open: refresh the list.
+  useEffect(() => {
+    const md = navigator.mediaDevices;
+    md?.addEventListener?.("devicechange", listCameras);
+    return () => md?.removeEventListener?.("devicechange", listCameras);
+  }, [listCameras]);
   const snap = useCallback(() => {
     const v = video.current;
     if (!v?.videoWidth) return;
@@ -101,8 +151,8 @@ export function Webcam({ onCapture, onClose }: { onCapture: (dataUrl: string) =>
         </div>
         {!shot && devices.length > 1 && (
           <select
-            value={deviceId}
-            onChange={(e) => setDeviceId(e.target.value)}
+            value={active}
+            onChange={(e) => setWant(e.target.value)}
             className="max-w-56 truncate rounded-full bg-white/10 px-3 py-2 text-sm font-semibold outline-none"
           >
             {devices.map((d, i) => (

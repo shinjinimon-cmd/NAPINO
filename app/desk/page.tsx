@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fieldKeys, type Invoice } from "@/lib/schema";
-import { ChevronIcon, DocIcon, Header, rupees, timeAgo } from "@/components/ui";
+import { CameraIcon, ChevronIcon, DocIcon, Header, rupees, timeAgo } from "@/components/ui";
 
 type Row = { id: string; created_at: string; data: Invoice; copied: string[]; done: boolean; deleted_at: string | null; delete_reason: string | null };
 
@@ -34,8 +34,19 @@ export default function DeskPage() {
     <>
       <Header />
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-16 pt-5">
-        <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">Desk</h1>
-        <p className="mt-1 text-[15px] text-black/55">Open a document and click each field to copy it into your system.</p>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">Desk</h1>
+            <p className="mt-1 text-[15px] text-black/55">Open a document and click each field to copy it into your system.</p>
+          </div>
+          {/* Plain <a> (full load) so the Scan page reads #webcam and opens the camera straight away. */}
+          <a
+            href="/#webcam"
+            className="flex shrink-0 items-center gap-2 rounded-2xl bg-brand px-4 py-3 text-sm font-extrabold shadow-[0_6px_16px_-8px_rgba(229,181,44,0.9)] transition hover:brightness-105 active:scale-[0.98]"
+          >
+            <CameraIcon width={18} height={18} /> <span className="hidden sm:inline">Scan with webcam</span><span className="sm:hidden">Webcam</span>
+          </a>
+        </div>
 
         <div className="mt-5 inline-flex rounded-full bg-black/[0.05] p-1 text-sm font-bold">
           {([["todo", "To fill", todo.length], ["done", "Done", done.length], ["deleted", "Deleted", deleted.length]] as const).map(([k, label, n]) => (

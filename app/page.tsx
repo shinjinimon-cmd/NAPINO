@@ -47,8 +47,14 @@ export default function ScanPage() {
   const gal = useRef<HTMLInputElement>(null);
   const [desktop, setDesktop] = useState(false);
   const [webcam, setWebcam] = useState(false);
-  // Computers (mouse, no touch) get the webcam; phones keep the native camera.
-  useEffect(() => setDesktop(matchMedia("(pointer: fine) and (hover: hover)").matches), []);
+  // Phone = touch only, no mouse/trackpad at all. Everything else (incl. touchscreen laptops) leads with the webcam.
+  useEffect(() => {
+    setDesktop(!(matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches));
+    if (location.hash === "#webcam") {
+      setWebcam(true);
+      history.replaceState(null, "", "/");
+    }
+  }, []);
   const openCamera = () => (desktop ? setWebcam(true) : cam.current?.click());
   const clearToast = useCallback(() => setToast(null), []);
 
@@ -169,6 +175,20 @@ export default function ScanPage() {
               </span>
               <ChevronIcon className="text-black/30" />
             </button>
+
+            {!desktop && (
+              <button
+                onClick={() => setWebcam(true)}
+                className="card flex w-full items-center gap-3 px-4 py-3.5 text-left transition active:scale-[0.99]"
+              >
+                <span className="grid size-10 place-items-center rounded-xl bg-black/5"><CameraIcon /></span>
+                <span className="flex-1">
+                  <span className="block font-bold">Use webcam</span>
+                  <span className="block text-sm text-black/50">Live camera view inside the app</span>
+                </span>
+                <ChevronIcon className="text-black/30" />
+              </button>
+            )}
 
             <div className="flex gap-2 overflow-x-auto pb-1 text-[13px] font-semibold text-black/60 [scrollbar-width:none]">
               {["☀️ Good light", "📄 Whole page in frame", "🤚 Hold steady", "🚫 No shadow"].map((t) => (
