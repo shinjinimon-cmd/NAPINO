@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Webcam } from "@/components/Webcam";
 import { checkInvoice } from "@/lib/checks";
 import { EMPTY_ITEM, GROUPS, ITEM_FIELDS, fieldKeys, type Invoice, type Item } from "@/lib/schema";
 import {
@@ -44,6 +45,11 @@ export default function ScanPage() {
   const [step, setStep] = useState(0);
   const cam = useRef<HTMLInputElement>(null);
   const gal = useRef<HTMLInputElement>(null);
+  const [desktop, setDesktop] = useState(false);
+  const [webcam, setWebcam] = useState(false);
+  // Computers (mouse, no touch) get the webcam; phones keep the native camera.
+  useEffect(() => setDesktop(matchMedia("(pointer: fine) and (hover: hover)").matches), []);
+  const openCamera = () => (desktop ? setWebcam(true) : cam.current?.click());
   const clearToast = useCallback(() => setToast(null), []);
 
   const loadRecent = useCallback(() => {
@@ -64,9 +70,13 @@ export default function ScanPage() {
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) read(() => toJpeg(file));
+  }
+
+  async function read(getImage: () => Promise<string>) {
+    setWebcam(false);
     try {
-      const img = await toJpeg(file);
+      const img = await getImage();
       setImage(img);
       setStage("reading");
       window.scrollTo({ top: 0 });
@@ -124,6 +134,7 @@ export default function ScanPage() {
       <Header />
       <Toast toast={toast} onDone={clearToast} />
       {pickers}
+      {webcam && <Webcam onCapture={(img) => read(async () => img)} onClose={() => setWebcam(false)} />}
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-32 pt-5">
         {stage === "idle" && (
           <div className="animate-up space-y-6">
@@ -133,7 +144,7 @@ export default function ScanPage() {
             </div>
 
             <button
-              onClick={() => cam.current?.click()}
+              onClick={openCamera}
               className="group relative block w-full overflow-hidden rounded-[28px] bg-brand p-6 text-left shadow-[0_10px_30px_-10px_rgba(229,181,44,0.8)] transition active:scale-[0.98]"
             >
               <div className="absolute -right-10 -top-10 size-44 rounded-full bg-white/25" />
@@ -141,9 +152,9 @@ export default function ScanPage() {
               <span className="relative grid size-16 place-items-center rounded-2xl bg-ink text-brand shadow-lg">
                 <CameraIcon width={30} height={30} />
               </span>
-              <span className="relative mt-8 block text-[22px] font-extrabold tracking-tight">Open camera</span>
+              <span className="relative mt-8 block text-[22px] font-extrabold tracking-tight">{desktop ? "Use webcam" : "Open camera"}</span>
               <span className="relative mt-0.5 flex items-center gap-1 text-sm font-semibold text-black/60">
-                Photo of the full page <ChevronIcon width={16} height={16} />
+                {desktop ? "Hold the invoice up to your computer camera" : "Photo of the full page"} <ChevronIcon width={16} height={16} />
               </span>
             </button>
 
@@ -153,8 +164,8 @@ export default function ScanPage() {
             >
               <span className="grid size-10 place-items-center rounded-xl bg-black/5"><ImageIcon /></span>
               <span className="flex-1">
-                <span className="block font-bold">Choose from gallery</span>
-                <span className="block text-sm text-black/50">Use a photo you already took</span>
+                <span className="block font-bold">{desktop ? "Upload a photo" : "Choose from gallery"}</span>
+                <span className="block text-sm text-black/50">{desktop ? "A photo saved on this computer" : "Use a photo you already took"}</span>
               </span>
               <ChevronIcon className="text-black/30" />
             </button>
@@ -235,7 +246,7 @@ export default function ScanPage() {
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/5 bg-white/90 px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3 backdrop-blur-xl">
           <div className="mx-auto flex max-w-xl gap-3">
             <button
-              onClick={() => cam.current?.click()}
+              onClick={openCamera}
               disabled={stage === "saving"}
               className="rounded-2xl px-5 py-4 font-bold ring-1 ring-black/10 transition active:scale-[0.98] disabled:opacity-40"
             >
