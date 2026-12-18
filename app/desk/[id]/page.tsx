@@ -4,12 +4,16 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { checkInvoice } from "@/lib/checks";
+import { DeleteSheet } from "@/components/DeleteSheet";
 import { GROUPS, ITEM_FIELDS, fieldKeys, type Invoice } from "@/lib/schema";
 import {
-  AlertIcon, BackIcon, CheckIcon, CopyIcon, Header, ImageIcon, Toast, copyText, rupees, type ToastMsg,
+  AlertIcon, BackIcon, CheckIcon, CopyIcon, Header, ImageIcon, Toast, TrashIcon, copyText, rupees, timeAgo, type ToastMsg,
 } from "@/components/ui";
 
-type Scan = { id: string; created_at: string; data: Invoice; copied: string[]; done: boolean; image_url: string | null };
+type Scan = {
+  id: string; created_at: string; data: Invoice; copied: string[]; done: boolean; image_url: string | null;
+  deleted_at: string | null; delete_reason: string | null;
+};
 
 export default function DocPageRoute() {
   return (
@@ -26,6 +30,7 @@ function DocPage() {
   const [copied, setCopied] = useState<string[]>([]);
   const [flash, setFlash] = useState("");
   const [photo, setPhoto] = useState(false);
+  const [askDelete, setAskDelete] = useState(false);
   const [toast, setToast] = useState<ToastMsg>(null);
   const latest = useRef<string[]>([]);
   const clearToast = useCallback(() => setToast(null), []);
@@ -59,6 +64,23 @@ function DocPage() {
     setScan((s) => s && { ...s, done });
     await patch({ done });
     setToast({ msg: done ? "Marked as done" : "Moved back to To fill", tone: "ok" });
+  }
+
+  // reason = string deletes, null restores. Only updates the screen once the server confirms.
+  async function setDeleted(reason: string | null) {
+    const r = await fetch(`/api/scans/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ delete: reason }),
+    }).catch(() => null);
+    if (!r?.ok) {
+      setToast({ msg: r ? (await r.json()).error : "No internet, not deleted", tone: "err" });
+      return false;
+    }
+    setScan((s) => s && { ...s, deleted_at: reason ? new Date().toISOString() : null, delete_reason: reason });
+    setToast({ msg: reason ? "Entry deleted" : "Entry restored", tone: "ok" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return true;
   }
 
   if (error) {
@@ -158,6 +180,19 @@ function DocPage() {
           )}
         </div>
 
+        {scan.deleted_at && (
+          <div className="mt-4 flex items-start gap-3 rounded-2xl bg-[#fdecec] p-4 ring-1 ring-[#f5c2c0]">
+            <TrashIcon className="mt-0.5 shrink-0 text-[#b42318]" />
+            <div className="min-w-0 flex-1">
+              <div className="font-extrabold text-[#912018]">Deleted {timeAgo(scan.deleted_at)}</div>
+              <div className="mt-0.5 break-words text-sm text-[#b42318]">Reason: {scan.delete_reason}</div>
+            </div>
+            <button onClick={() => setDeleted(null)} className="shrink-0 rounded-full bg-white px-3.5 py-1.5 text-sm font-bold text-ink ring-1 ring-black/10">
+              Restore
+            </button>
+          </div>
+        )}
+
         {/* progress */}
         <div className="sticky top-[calc(env(safe-area-inset-top)+56px)] z-20 -mx-4 mt-4 bg-canvas/90 px-4 py-2 backdrop-blur-xl">
           <div className="card flex items-center gap-3 px-4 py-3">
@@ -206,7 +241,24 @@ function DocPage() {
           {!scan.done && <CheckIcon strokeWidth={3} />}
           {scan.done ? "Move back to To fill" : "Mark as done"}
         </button>
+
+        {!scan.deleted_at && (
+          <button
+            onClick={() => setAskDelete(true)}
+            className="mx-auto mt-4 flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold text-[#c0362c] hover:bg-[#fdecec]"
+          >
+            <TrashIcon width={16} height={16} /> Delete entry
+          </button>
+        )}
       </main>
+
+      {askDelete && (
+        <DeleteSheet
+          name={`${d.supplier_name || "Unknown supplier"}${d.invoice_no ? ` · ${d.invoice_no}` : ""}`}
+          onClose={() => setAskDelete(false)}
+          onConfirm={async (reason) => (await setDeleted(reason)) && setAskDelete(false)}
+        />
+      )}
 
       {photo && scan.image_url && (
         <div className="fixed inset-0 z-50 overflow-auto bg-black/90 p-4" onClick={() => setPhoto(false)}>
@@ -223,3 +275,4 @@ function DocPage() {
     </>
   );
 }
+

@@ -55,7 +55,7 @@ export default function ScanPage() {
   const loadRecent = useCallback(() => {
     fetch("/api/scans")
       .then((r) => (r.ok ? r.json() : []))
-      .then((rows: Row[]) => setRecent(rows.slice(0, 5)))
+      .then((rows: (Row & { deleted_at: string | null })[]) => setRecent(rows.filter((r) => !r.deleted_at).slice(0, 5)))
       .catch(() => setRecent([]));
   }, []);
   useEffect(loadRecent, [loadRecent]);

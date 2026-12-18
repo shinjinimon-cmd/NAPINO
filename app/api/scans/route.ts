@@ -6,7 +6,7 @@ export async function GET() {
   await connection();
   const { data, error } = await db()
     .from("scans")
-    .select("id, created_at, data, copied, done")
+    .select("id, created_at, data, copied, done, deleted_at, delete_reason")
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) return Response.json({ error: error.message }, { status: 500 });

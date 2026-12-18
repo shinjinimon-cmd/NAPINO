@@ -5,11 +5,11 @@ import { useEffect, useState } from "react";
 import { fieldKeys, type Invoice } from "@/lib/schema";
 import { ChevronIcon, DocIcon, Header, rupees, timeAgo } from "@/components/ui";
 
-type Row = { id: string; created_at: string; data: Invoice; copied: string[]; done: boolean };
+type Row = { id: string; created_at: string; data: Invoice; copied: string[]; done: boolean; deleted_at: string | null; delete_reason: string | null };
 
 export default function DeskPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [tab, setTab] = useState<"todo" | "done">("todo");
+  const [tab, setTab] = useState<"todo" | "done" | "deleted">("todo");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -24,9 +24,11 @@ export default function DeskPage() {
     return () => clearInterval(t);
   }, []);
 
-  const todo = rows?.filter((r) => !r.done) ?? [];
-  const done = rows?.filter((r) => r.done) ?? [];
-  const list = tab === "todo" ? todo : done;
+  const live = rows?.filter((r) => !r.deleted_at) ?? [];
+  const todo = live.filter((r) => !r.done);
+  const done = live.filter((r) => r.done);
+  const deleted = rows?.filter((r) => r.deleted_at) ?? [];
+  const list = tab === "todo" ? todo : tab === "done" ? done : deleted;
 
   return (
     <>
@@ -36,14 +38,14 @@ export default function DeskPage() {
         <p className="mt-1 text-[15px] text-black/55">Open a document and click each field to copy it into your system.</p>
 
         <div className="mt-5 inline-flex rounded-full bg-black/[0.05] p-1 text-sm font-bold">
-          {([["todo", "To fill", todo.length], ["done", "Done", done.length]] as const).map(([k, label, n]) => (
+          {([["todo", "To fill", todo.length], ["done", "Done", done.length], ["deleted", "Deleted", deleted.length]] as const).map(([k, label, n]) => (
             <button
               key={k}
               onClick={() => setTab(k)}
               className={`flex items-center gap-2 rounded-full px-4 py-2 transition ${tab === k ? "bg-white shadow-sm" : "text-black/50"}`}
             >
               {label}
-              <span className={`rounded-full px-2 py-0.5 text-[11px] ${tab === k ? (k === "todo" ? "bg-brand" : "bg-ok text-white") : "bg-black/5"}`}>{n}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[11px] ${tab === k ? (k === "todo" ? "bg-brand" : k === "done" ? "bg-ok text-white" : "bg-[#d63b3b] text-white") : "bg-black/5"}`}>{n}</span>
             </button>
           ))}
         </div>
@@ -56,9 +58,9 @@ export default function DeskPage() {
           {rows !== null && list.length === 0 && (
             <div className="card flex flex-col items-center px-6 py-14 text-center">
               <span className="grid size-14 place-items-center rounded-2xl bg-canvas text-black/40"><DocIcon width={26} height={26} /></span>
-              <div className="mt-4 text-[17px] font-extrabold">{tab === "todo" ? "All caught up" : "Nothing done yet"}</div>
+              <div className="mt-4 text-[17px] font-extrabold">{tab === "todo" ? "All caught up" : tab === "done" ? "Nothing done yet" : "Nothing deleted"}</div>
               <p className="mt-1 text-sm text-black/50">
-                {tab === "todo" ? "New scans from the phone appear here automatically." : "Documents you mark as done land here."}
+                {tab === "todo" ? "New scans from the phone appear here automatically." : tab === "done" ? "Documents you mark as done land here." : "Deleted entries show here with their reason."}
               </p>
             </div>
           )}
@@ -72,21 +74,28 @@ export default function DeskPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-[16px] font-extrabold tracking-tight">{r.data.supplier_name || "Unknown supplier"}</span>
-                    {!r.done && n === 0 && <span className="shrink-0 rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold uppercase">New</span>}
+                    {!r.done && !r.deleted_at && n === 0 && <span className="shrink-0 rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold uppercase">New</span>}
                   </div>
                   <div className="mt-0.5 truncate text-[13px] text-black/55">
                     <span className="font-mono font-semibold text-ink">{r.data.invoice_no || "—"}</span>
                     {r.data.invoice_date && ` · ${r.data.invoice_date}`}
                     {r.data.invoice_total && ` · ${rupees(r.data.invoice_total)}`}
                   </div>
-                  <div className="mt-2.5 flex items-center gap-2.5">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/[0.06]">
-                      <div className="h-full rounded-full bg-ok transition-all" style={{ width: `${r.done ? 100 : pct}%` }} />
+                  {r.deleted_at ? (
+                    <div className="mt-2 flex items-start gap-2 rounded-xl bg-[#fdecec] px-3 py-2 text-[13px] text-[#b42318]">
+                      <span className="min-w-0 flex-1 break-words"><b>Reason:</b> {r.delete_reason}</span>
+                      <span className="shrink-0 text-[11px] font-bold text-[#b42318]/70">{timeAgo(r.deleted_at)}</span>
                     </div>
-                    <span className="shrink-0 text-[11px] font-bold text-black/45">
-                      {r.done ? "Done" : `${n}/${keys.length}`} · {timeAgo(r.created_at)}
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="mt-2.5 flex items-center gap-2.5">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/[0.06]">
+                        <div className="h-full rounded-full bg-ok transition-all" style={{ width: `${r.done ? 100 : pct}%` }} />
+                      </div>
+                      <span className="shrink-0 text-[11px] font-bold text-black/45">
+                        {r.done ? "Done" : `${n}/${keys.length}`} · {timeAgo(r.created_at)}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <ChevronIcon className="shrink-0 text-black/25 transition group-hover:translate-x-0.5 group-hover:text-black/60" />
               </Link>

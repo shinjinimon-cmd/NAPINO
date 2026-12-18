@@ -8,6 +8,10 @@ create table if not exists public.scans (
   done boolean not null default false
 );
 
+-- Soft delete: the row stays, with who-knows-why, and can be restored.
+alter table public.scans add column if not exists deleted_at timestamptz;
+alter table public.scans add column if not exists delete_reason text;
+
 create index if not exists scans_created_at_idx on public.scans (created_at desc);
 
 -- RLS on with no policies: only the server (service role key) can read/write.
