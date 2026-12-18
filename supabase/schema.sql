@@ -18,6 +18,15 @@ create index if not exists scans_created_at_idx on public.scans (created_at desc
 alter table public.scans enable row level security;
 grant select, insert, update, delete on public.scans to service_role;
 
+-- Team-wide settings (one row per setting), e.g. show_webcam_on_phone.
+create table if not exists public.settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.settings enable row level security;
+grant select, insert, update, delete on public.settings to service_role;
+
 -- Private bucket for the invoice photos.
 insert into storage.buckets (id, name, public)
 values ('scans', 'scans', false)

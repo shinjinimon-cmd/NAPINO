@@ -47,6 +47,19 @@ export default function ScanPage() {
   const gal = useRef<HTMLInputElement>(null);
   const [desktop, setDesktop] = useState(false);
   const [webcam, setWebcam] = useState(false);
+  // Team setting (Settings page). Last known value is kept on the device so the button doesn't flicker.
+  const [phoneWebcam, setPhoneWebcam] = useState(false);
+  useEffect(() => {
+    setPhoneWebcam(localStorage.getItem("show_webcam_on_phone") !== "false");
+    fetch("/api/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        if (!s) return;
+        setPhoneWebcam(s.show_webcam_on_phone);
+        localStorage.setItem("show_webcam_on_phone", String(s.show_webcam_on_phone));
+      })
+      .catch(() => {});
+  }, []);
   // Phone = touch only, no mouse/trackpad at all. Everything else (incl. touchscreen laptops) leads with the webcam.
   useEffect(() => {
     setDesktop(!(matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches));
@@ -176,7 +189,7 @@ export default function ScanPage() {
               <ChevronIcon className="text-black/30" />
             </button>
 
-            {!desktop && (
+            {!desktop && phoneWebcam && (
               <button
                 onClick={() => setWebcam(true)}
                 className="card flex w-full items-center gap-3 px-4 py-3.5 text-left transition active:scale-[0.99]"
