@@ -4,8 +4,6 @@ import { Invoice } from "@/lib/schema";
 
 export const maxDuration = 60;
 
-const client = new OpenAI();
-
 const PROMPT = `You read Indian GST tax invoices / delivery challans photographed on a phone and extract fields for data entry.
 The buyer is NAPINO AUTO & ELECTRONICS LIMITED. The supplier is the company that issued the invoice (never Napino).
 
@@ -31,7 +29,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const res = await client.responses.parse({
+    // Created per request so the build doesn't need the key.
+    const res = await new OpenAI().responses.parse({
       model: "gpt-5.5",
       instructions: PROMPT,
       input: [
