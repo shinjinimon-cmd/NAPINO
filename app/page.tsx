@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Webcam } from "@/components/Webcam";
 import { checkInvoice } from "@/lib/checks";
+import { PhotoMarks } from "@/components/PhotoMarks";
 import { EMPTY_ITEM, GROUPS, ITEM_FIELDS, fieldKeys, type Invoice, type Item } from "@/lib/schema";
 import {
   AlertIcon, CameraIcon, CheckIcon, ChevronIcon, Header, ImageIcon, PlusIcon, Toast, TrashIcon,
@@ -314,7 +315,12 @@ function Review({
   setData: React.Dispatch<React.SetStateAction<Invoice | null>>;
 }) {
   const [zoom, setZoom] = useState(false);
+  const [focused, setFocused] = useState(""); // last field tapped: shown red on the photo
   const warnings = checkInvoice(data);
+  const labels: Record<string, string> = Object.fromEntries([
+    ...GROUPS.flatMap((g) => g.fields.map((f) => [f.key, f.label])),
+    ...data.items.flatMap((_, i) => ITEM_FIELDS.map((f) => [`items.${i}.${f.key}`, `Item ${i + 1} · ${f.label}`])),
+  ]);
   const group = (g: (typeof GROUPS)[number]) => (
     <section key={g.title} className="card p-4">
       <h3 className="mb-3 text-[15px] font-extrabold tracking-tight">{g.title}</h3>
@@ -327,6 +333,7 @@ function Review({
             numeric={NUMERIC.has(f.key)}
             wide={f.key === "supplier_name" || f.key === "invoice_no" || f.key === "transport_mode" || f.key === "invoice_total"}
             onChange={(v) => setField(f.key, v)}
+            onFocus={() => setFocused(f.key)}
           />
         ))}
       </div>
@@ -343,7 +350,7 @@ function Review({
         <div className="min-w-0 flex-1">
           <div className="truncate text-[17px] font-extrabold tracking-tight">{data.supplier_name || "Review details"}</div>
           <div className="text-sm text-black/50">
-            {rupees(data.invoice_total) || "Check every field"} · tap photo to compare
+            {rupees(data.invoice_total) || "Check every field"} · tap photo to see what was read
           </div>
         </div>
       </div>
@@ -400,6 +407,7 @@ function Review({
                     numeric={NUMERIC.has(f.key)}
                     wide={f.key === "description" || f.key === "part_no"}
                     onChange={(v) => setItem(i, f.key, v)}
+                    onFocus={() => setFocused(`items.${i}.${f.key}`)}
                   />
                 ))}
               </div>
@@ -412,19 +420,18 @@ function Review({
       {group(GROUPS[2])}
 
       {zoom && (
-        <button onClick={() => setZoom(false)} className="fixed inset-0 z-50 overflow-auto bg-black/90 p-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={image} alt="Scanned document" className="mx-auto w-full max-w-3xl rounded-xl" />
-          <span className="fixed right-4 top-[calc(env(safe-area-inset-top)+12px)] rounded-full bg-white px-4 py-2 text-sm font-bold">Close</span>
-        </button>
+        <div className="fixed inset-0 z-50 flex flex-col gap-2 bg-black/90 p-3 pt-[calc(env(safe-area-inset-top)+12px)]">
+          <button onClick={() => setZoom(false)} className="self-end rounded-full bg-white px-4 py-2 text-sm font-bold">Close</button>
+          <PhotoMarks image={image} boxes={data.boxes ?? []} active={focused} labels={labels} className="mx-auto min-h-0 w-full max-w-3xl flex-1" />
+        </div>
       )}
     </div>
   );
 }
 
 function Field({
-  label, value, onChange, numeric, wide,
-}: { label: string; value: string; onChange: (v: string) => void; numeric?: boolean; wide?: boolean }) {
+  label, value, onChange, onFocus, numeric, wide,
+}: { label: string; value: string; onChange: (v: string) => void; onFocus?: () => void; numeric?: boolean; wide?: boolean }) {
   return (
     <label
       className={`block rounded-xl bg-white px-3 py-2 ring-1 transition focus-within:ring-2 focus-within:ring-ink ${
@@ -435,6 +442,7 @@ function Field({
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={onFocus}
         inputMode={numeric ? "decimal" : undefined}
         placeholder="Not found"
         className="w-full bg-transparent text-[16px] font-semibold outline-none placeholder:font-medium placeholder:text-black/25"

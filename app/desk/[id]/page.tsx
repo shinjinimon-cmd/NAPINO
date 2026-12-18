@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { checkInvoice } from "@/lib/checks";
 import { DeleteSheet } from "@/components/DeleteSheet";
+import { SapView } from "@/components/SapView";
+import { PhotoMarks } from "@/components/PhotoMarks";
 import { GROUPS, ITEM_FIELDS, fieldKeys, type Invoice } from "@/lib/schema";
 import {
   AlertIcon, BackIcon, CheckIcon, CopyIcon, Header, ImageIcon, Toast, TrashIcon, copyText, rupees, timeAgo, type ToastMsg,
@@ -31,6 +33,15 @@ function DocPage() {
   const [flash, setFlash] = useState("");
   const [photo, setPhoto] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
+  // "list" (cards) or "sap" (mirror of the SAP Gate Entry screen). Remembered per computer.
+  const [view, setView] = useState<"list" | "sap">("list");
+  useEffect(() => setView(localStorage.getItem("desk-view") === "sap" ? "sap" : "list"), []);
+  const pickView = (v: "list" | "sap") => { setView(v); localStorage.setItem("desk-view", v); };
+  // Computers: highlighted photo beside the data. Field under the mouse / just copied shows red on it.
+  const [showPhoto, setShowPhoto] = useState(true);
+  useEffect(() => setShowPhoto(localStorage.getItem("desk-photo") !== "off"), []);
+  const togglePhoto = () => setShowPhoto((v) => { localStorage.setItem("desk-photo", v ? "off" : "on"); return !v; });
+  const [active, setActive] = useState("");
   const [toast, setToast] = useState<ToastMsg>(null);
   const latest = useRef<string[]>([]);
   const clearToast = useCallback(() => setToast(null), []);
@@ -55,6 +66,7 @@ function DocPage() {
 
   async function copy(key: string, value: string) {
     await copyText(value);
+    setActive(key);
     setFlash(key);
     setTimeout(() => setFlash((f) => (f === key ? "" : f)), 900);
     if (!latest.current.includes(key)) setCopiedSync([...latest.current, key]);
@@ -111,6 +123,29 @@ function DocPage() {
   const n = copied.filter((k) => keys.includes(k)).length;
   const all = keys.length > 0 && n === keys.length;
   const warnings = checkInvoice(d);
+  const boxes = d.boxes ?? []; // scans saved before highlights existed have none
+  const side = !!scan.image_url && showPhoto; // computers only (md+)
+  const labels: Record<string, string> = Object.fromEntries([
+    ...GROUPS.flatMap((g) => g.fields.map((f) => [f.key, f.label])),
+    ...d.items.flatMap((_, i) => ITEM_FIELDS.map((f) => [`items.${i}.${f.key}`, `Item ${i + 1} · ${f.label}`])),
+  ]);
+  const valueOf = (key: string) => {
+    const m = /^items\.(\d+)\.(\w+)$/.exec(key);
+    const v = m ? d.items[+m[1]]?.[m[2] as keyof (typeof d.items)[number]] : d[key as keyof Invoice];
+    return typeof v === "string" ? v : "";
+  };
+  const photoPanel = (cls: string) =>
+    scan.image_url && (
+      <PhotoMarks
+        image={scan.image_url}
+        boxes={boxes}
+        active={active}
+        copied={copied}
+        labels={labels}
+        onPick={(k) => valueOf(k) && copy(k, valueOf(k))}
+        className={cls}
+      />
+    );
 
   const row = (key: string, label: string, value: string) => {
     const isCopied = copied.includes(key);
@@ -119,6 +154,7 @@ function DocPage() {
         key={`${key}-${flash === key}`}
         disabled={!value}
         onClick={() => copy(key, value)}
+        onMouseEnter={() => setActive(key)}
         className={`group flex w-full items-center gap-3 px-4 py-3 text-left transition disabled:cursor-default ${
           isCopied ? "bg-ok-soft" : "hover:bg-black/[0.025] active:bg-black/[0.05]"
         } ${flash === key ? "animate-pop" : ""}`}
@@ -160,7 +196,7 @@ function DocPage() {
       <Header />
       <Toast toast={toast} onDone={clearToast} />
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-16 pt-4">
+      <main className={`mx-auto w-full max-w-2xl flex-1 px-4 pb-16 pt-4 ${side ? "md:max-w-[1600px]" : view === "sap" ? "md:max-w-6xl" : ""}`}>
         <Link href="/desk" className="inline-flex items-center gap-1 text-sm font-bold text-black/50 hover:text-ink">
           <BackIcon width={16} height={16} strokeWidth={2.5} /> Desk
         </Link>
@@ -208,6 +244,7 @@ function DocPage() {
               </div>
             </div>
           </div>
+          {side && view === "sap" && photoPanel("mt-2 hidden h-[38vh] md:flex 2xl:hidden")}
         </div>
 
         {warnings.length > 0 && (
@@ -220,7 +257,35 @@ function DocPage() {
           </div>
         )}
 
-        <div className="mt-3 space-y-3">
+        <div className={side ? `md:grid md:items-start md:gap-5 ${view === "sap" ? "2xl:grid-cols-[minmax(0,0.6fr)_minmax(0,1.4fr)]" : "md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"}` : ""}>
+        {side && photoPanel(`sticky top-[150px] mt-3 hidden h-[calc(100vh-170px)] ${view === "sap" ? "2xl:flex" : "md:flex"}`)}
+        <div className="min-w-0">
+        <div className="mt-3 hidden items-center gap-2 md:flex">
+          <div className="inline-flex rounded-full bg-black/[0.05] p-1 text-sm font-bold">
+            {([["list", "List view"], ["sap", "SAP view"]] as const).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => pickView(k)}
+                className={`rounded-full px-4 py-1.5 transition ${view === k ? "bg-white shadow-sm" : "text-black/50 hover:text-black"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {scan.image_url && (
+            <button onClick={togglePhoto} className="ml-auto flex items-center gap-1.5 rounded-full bg-black/[0.05] px-4 py-2 text-sm font-bold text-black/60 hover:text-black">
+              <ImageIcon width={16} height={16} /> {showPhoto ? "Hide photo" : "Show photo"}
+            </button>
+          )}
+        </div>
+
+        {view === "sap" && (
+          <div className="mt-3 hidden md:block">
+            <SapView data={d} copied={copied} flash={flash} onCopy={copy} onHover={setActive} />
+          </div>
+        )}
+
+        <div className={`mt-3 space-y-3 ${view === "sap" ? "md:hidden" : ""}`}>
           {group(GROUPS[0])}
           {group(GROUPS[1])}
           {d.items.map((it, i) =>
@@ -250,6 +315,8 @@ function DocPage() {
             <TrashIcon width={16} height={16} /> Delete entry
           </button>
         )}
+        </div>
+        </div>
       </main>
 
       {askDelete && (
@@ -268,8 +335,9 @@ function DocPage() {
             </a>
             <button className="rounded-full bg-white px-4 py-2 text-sm font-bold">Close</button>
           </div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={scan.image_url} alt="Scanned document" className="mx-auto w-full max-w-3xl rounded-xl" />
+          <div onClick={(e) => e.stopPropagation()} className="mx-auto max-w-3xl">
+            {photoPanel("")}
+          </div>
         </div>
       )}
     </>

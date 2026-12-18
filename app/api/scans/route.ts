@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { db, BUCKET } from "@/lib/db";
-import { Invoice } from "@/lib/schema";
+import { Invoice, OLD_PAGE_DEFAULTS } from "@/lib/schema";
 
 export async function GET() {
   await connection();
@@ -15,7 +15,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
-  const parsed = Invoice.safeParse(body.data);
+  const parsed = Invoice.safeParse({ ...OLD_PAGE_DEFAULTS, ...body.data });
   if (!parsed.success) return Response.json({ error: "Invalid data" }, { status: 400 });
 
   const sb = db();

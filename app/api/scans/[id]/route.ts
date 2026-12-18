@@ -1,5 +1,5 @@
 import { db, BUCKET } from "@/lib/db";
-import { Invoice } from "@/lib/schema";
+import { Invoice, OLD_PAGE_DEFAULTS } from "@/lib/schema";
 
 export async function GET(_: Request, ctx: RouteContext<"/api/scans/[id]">) {
   const { id } = await ctx.params;
@@ -27,7 +27,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/scans/[id]">) 
     Object.assign(patch, { deleted_at: new Date().toISOString(), delete_reason: reason });
   }
   if (body.data !== undefined) {
-    const parsed = Invoice.safeParse(body.data);
+    const parsed = Invoice.safeParse({ ...OLD_PAGE_DEFAULTS, ...body.data });
     if (!parsed.success) return Response.json({ error: "Invalid data" }, { status: 400 });
     patch.data = parsed.data;
   }

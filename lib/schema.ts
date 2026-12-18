@@ -10,6 +10,16 @@ export const Item = z.object({
   amount: z.string(),
 });
 
+/** Where a value is printed on the photo, 0–1000 of the image width/height. field = a field key or "items.0.qty". */
+export const Box = z.object({
+  field: z.string(),
+  x0: z.number(),
+  y0: z.number(),
+  x1: z.number(),
+  y1: z.number(),
+});
+export type Box = z.infer<typeof Box>;
+
 export const Invoice = z.object({
   supplier_name: z.string(),
   invoice_no: z.string(),
@@ -18,7 +28,10 @@ export const Invoice = z.object({
   po_no: z.string(),
   po_date: z.string(),
   transport_mode: z.string(),
+  transporter: z.string(),
   vehicle_no: z.string(),
+  lr_no: z.string(),
+  lr_date: z.string(),
   items: z.array(Item),
   taxable_value: z.string(),
   cgst: z.string(),
@@ -26,11 +39,15 @@ export const Invoice = z.object({
   igst: z.string(),
   total_tax: z.string(),
   invoice_total: z.string(),
+  boxes: z.array(Box),
 });
 
 export type Invoice = z.infer<typeof Invoice>;
+
+/** Fields added later: a phone still running an older page sends data without them. */
+export const OLD_PAGE_DEFAULTS = { transporter: "", lr_no: "", lr_date: "", boxes: [] as Box[] };
 export type Item = z.infer<typeof Item>;
-type Head = Exclude<keyof Invoice, "items">;
+type Head = Exclude<keyof Invoice, "items" | "boxes">;
 
 export const GROUPS: { title: string; fields: { key: Head; label: string }[] }[] = [
   {
@@ -48,7 +65,10 @@ export const GROUPS: { title: string; fields: { key: Head; label: string }[] }[]
       { key: "po_no", label: "PO No" },
       { key: "po_date", label: "PO Date" },
       { key: "transport_mode", label: "Mode of Transport" },
-      { key: "vehicle_no", label: "Vehicle / LR No" },
+      { key: "transporter", label: "Transporter" },
+      { key: "vehicle_no", label: "Vehicle No" },
+      { key: "lr_no", label: "LR No" },
+      { key: "lr_date", label: "LR Date" },
     ],
   },
   {
