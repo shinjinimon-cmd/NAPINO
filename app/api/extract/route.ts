@@ -4,6 +4,31 @@ import { Invoice } from "@/lib/schema";
 
 export const maxDuration = 60;
 
+/** The key as pasted into Vercel, minus common paste mistakes: spaces/newlines, quotes, a leading "OPENAI_API_KEY=" or "Bearer ". */
+function openaiKey() {
+  return (process.env.OPENAI_API_KEY ?? "")
+    .trim()
+    .replace(/^OPENAI_API_KEY\s*=\s*/i, "")
+    .replace(/^Bearer\s+/i, "")
+    .replace(/^["']|["']$/g, "")
+    .trim();
+}
+
+/** Open /api/extract in the browser (after login) to check the server's key. Never shows the key. */
+export async function GET() {
+  const key = openaiKey();
+  if (!key) return Response.json({ ok: false, problem: "OPENAI_API_KEY is not set on the server. Add it in Vercel, then Redeploy." });
+  const r = await fetch("https://api.openai.com/v1/models/gpt-5.5", { headers: { Authorization: `Bearer ${key}` } }).catch(() => null);
+  const info = { key_length: key.length, starts_with_sk: key.startsWith("sk-"), openai_status: r?.status ?? "no connection" };
+  if (r?.ok) return Response.json({ ok: true, ...info });
+  const problem =
+    r?.status === 401 ? "OpenAI rejected this key. Paste the key again in Vercel (no quotes or spaces), then Redeploy."
+    : r?.status === 404 ? "The key works but this OpenAI project has no access to gpt-5.5."
+    : r?.status === 429 ? "Key works but the OpenAI account is out of credit or rate-limited."
+    : "Couldn't reach OpenAI.";
+  return Response.json({ ok: false, problem, ...info });
+}
+
 const PROMPT = `You read Indian GST tax invoices / delivery challans photographed on a phone and extract fields for data entry.
 The buyer is NAPINO AUTO & ELECTRONICS LIMITED. The supplier is the company that issued the invoice (never Napino).
 
@@ -30,7 +55,7 @@ export async function POST(req: Request) {
 
   try {
     // Created per request so the build doesn't need the key.
-    const res = await new OpenAI().responses.parse({
+    const res = await new OpenAI({ apiKey: openaiKey() || undefined }).responses.parse({
       model: "gpt-5.5",
       instructions: PROMPT,
       input: [
@@ -50,7 +75,13 @@ export async function POST(req: Request) {
     return Response.json(res.output_parsed);
   } catch (e) {
     console.error(e);
-    const msg = e instanceof OpenAI.APIError ? `AI service error (${e.status})` : "Something went wrong";
-    return Response.json({ error: `${msg}. Please try again.` }, { status: 502 });
+    const status = e instanceof OpenAI.APIError ? e.status : undefined;
+    const error =
+      status === 401 ? "The OpenAI key on the server is wrong. Ask your admin to fix OPENAI_API_KEY in Vercel."
+      : status === 429 ? "OpenAI limit reached or out of credit. Wait a minute or top up the OpenAI account."
+      : !openaiKey() ? "OPENAI_API_KEY is missing on the server. Ask your admin to add it in Vercel."
+      : status ? `AI service error (${status}). Please try again.`
+      : "Something went wrong. Please try again.";
+    return Response.json({ error }, { status: 502 });
   }
 }
