@@ -8,6 +8,8 @@ type Props = {
   boxes: Box[];
   /** Field being checked right now (hovered / just copied): drawn red and scrolled into view. */
   active?: string;
+  /** Changes on every copy: with Auto zoom on, the photo zooms in on `active`. */
+  zoomSignal?: number;
   copied?: string[];
   labels?: Record<string, string>;
   onPick?: (field: string) => void;
@@ -18,11 +20,36 @@ type Props = {
  * The scanned photo with every extracted value boxed, like highlighter marks on the paper,
  * so staff can check each value against the original. Boxes come from the AI (0–1000 coords).
  */
-export function PhotoMarks({ image, boxes, active, copied = [], labels = {}, onPick, className = "" }: Props) {
+export function PhotoMarks({ image, boxes, active, zoomSignal, copied = [], labels = {}, onPick, className = "" }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [show, setShow] = useState(true);
+  const [auto, setAuto] = useState(true);
+  const [aim, setAim] = useState(0); // bumps to re-centre on the active box even when zoom/active didn't change
   const valid = boxes.filter((b) => b.x1 > b.x0 && b.y1 > b.y0);
+  const activeBox = valid.find((b) => b.field === active);
+
+  useEffect(() => setAuto(localStorage.getItem("photo-autozoom") !== "off"), []);
+  const toggleAuto = () => {
+    const next = !auto;
+    setAuto(next);
+    localStorage.setItem("photo-autozoom", next ? "on" : "off");
+  };
+
+  // Zoom so the value fills about a quarter of the panel width: small text gets more zoom.
+  // ponytail: width-only heuristic, capped 2×–4×
+  const zoomIn = () => {
+    if (!activeBox) return;
+    setZoom(Math.min(4, Math.max(2, Math.round((250 / (activeBox.x1 - activeBox.x0)) * 10) / 10)));
+    setShow(true);
+    setAim((n) => n + 1);
+  };
+
+  // Every copy: zoom in on what was just copied (if Auto zoom is on).
+  useEffect(() => {
+    if (zoomSignal && auto) zoomIn();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoomSignal]);
 
   // Bring the active field into view inside the photo panel (not the whole page).
   useEffect(() => {
@@ -35,15 +62,30 @@ export function PhotoMarks({ image, boxes, active, copied = [], labels = {}, onP
       left: s.scrollLeft + r.left - sr.left - sr.width / 2 + r.width / 2,
       behavior: "smooth",
     });
-  }, [active, zoom]);
+  }, [active, zoom, aim]);
 
   return (
     <div className={`flex min-h-0 flex-col overflow-hidden rounded-2xl bg-[#1b1b1b] ring-1 ring-black/10 ${className}`}>
-      <div className="flex items-center gap-2 px-3 py-2 text-[12px] font-semibold text-white/70">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 text-[12px] font-semibold text-white/70">
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand" /> To check</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-[#22c55e]" /> Copied</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-[#ef4444]" /> Now</span>
         <div className="ml-auto flex items-center gap-1">
+          <button
+            onClick={toggleAuto}
+            title="When a value is copied, zoom the photo onto it"
+            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${auto ? "bg-[#22c55e] text-white" : "bg-white/10 hover:bg-white/20"}`}
+          >
+            <span className={`relative h-3 w-5 rounded-full ${auto ? "bg-white/40" : "bg-white/25"}`}>
+              <span className={`absolute top-0.5 size-2 rounded-full bg-white transition-all ${auto ? "left-2.5" : "left-0.5"}`} />
+            </span>
+            Auto zoom
+          </button>
+          {activeBox && (
+            <button onClick={zoomIn} title="Zoom in on the red box" className="rounded-full bg-[#ef4444] px-2.5 py-1 text-white hover:bg-[#dc2626]">
+              🔍 Zoom here
+            </button>
+          )}
           <button onClick={() => setShow((v) => !v)} className="rounded-full bg-white/10 px-2.5 py-1 hover:bg-white/20">
             {show ? "Hide marks" : "Show marks"}
           </button>
@@ -56,6 +98,7 @@ export function PhotoMarks({ image, boxes, active, copied = [], labels = {}, onP
               {z === 1 ? "Fit" : `${z}×`}
             </button>
           ))}
+          {![1, 1.6, 2.4].includes(zoom) && <span className="rounded-full bg-white px-2.5 py-1 text-ink">{zoom}×</span>}
         </div>
       </div>
 

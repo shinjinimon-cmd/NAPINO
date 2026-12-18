@@ -42,6 +42,7 @@ function DocPage() {
   useEffect(() => setShowPhoto(localStorage.getItem("desk-photo") !== "off"), []);
   const togglePhoto = () => setShowPhoto((v) => { localStorage.setItem("desk-photo", v ? "off" : "on"); return !v; });
   const [active, setActive] = useState("");
+  const [copyTick, setCopyTick] = useState(0);
   const [toast, setToast] = useState<ToastMsg>(null);
   const latest = useRef<string[]>([]);
   const clearToast = useCallback(() => setToast(null), []);
@@ -67,6 +68,7 @@ function DocPage() {
   async function copy(key: string, value: string) {
     await copyText(value);
     setActive(key);
+    setCopyTick((n) => n + 1);
     setFlash(key);
     setTimeout(() => setFlash((f) => (f === key ? "" : f)), 900);
     if (!latest.current.includes(key)) setCopiedSync([...latest.current, key]);
@@ -140,6 +142,7 @@ function DocPage() {
         image={scan.image_url}
         boxes={boxes}
         active={active}
+        zoomSignal={copyTick}
         copied={copied}
         labels={labels}
         onPick={(k) => valueOf(k) && copy(k, valueOf(k))}
