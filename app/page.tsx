@@ -1,69 +1,400 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { checkInvoice } from "@/lib/checks";
+import { EMPTY_ITEM, GROUPS, ITEM_FIELDS, fieldKeys, type Invoice, type Item } from "@/lib/schema";
+import {
+  AlertIcon, CameraIcon, CheckIcon, ChevronIcon, Header, ImageIcon, PlusIcon, Toast, TrashIcon,
+  rupees, timeAgo, type ToastMsg,
+} from "@/components/ui";
+
+type Stage = "idle" | "reading" | "review" | "saving";
+type Row = { id: string; created_at: string; data: Invoice; copied: string[]; done: boolean };
+
+const NUMERIC = new Set(["qty", "rate", "amount", "taxable_value", "cgst", "sgst", "igst", "total_tax", "invoice_total"]);
+
+/** Shrink the photo to a JPEG the AI reads well and that uploads fast on 4G. */
+function toJpeg(file: File, max = 2000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * s);
+      c.height = Math.round(img.naturalHeight * s);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => reject(new Error("Couldn't open this image"));
+    img.src = url;
+  });
+}
+
+const STEPS = ["Finding invoice details", "Reading line items", "Checking tax totals", "Almost there"];
+
+export default function ScanPage() {
+  const [stage, setStage] = useState<Stage>("idle");
+  const [image, setImage] = useState("");
+  const [data, setData] = useState<Invoice | null>(null);
+  const [toast, setToast] = useState<ToastMsg>(null);
+  const [recent, setRecent] = useState<Row[] | null>(null);
+  const [step, setStep] = useState(0);
+  const cam = useRef<HTMLInputElement>(null);
+  const gal = useRef<HTMLInputElement>(null);
+  const clearToast = useCallback(() => setToast(null), []);
+
+  const loadRecent = useCallback(() => {
+    fetch("/api/scans")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: Row[]) => setRecent(rows.slice(0, 5)))
+      .catch(() => setRecent([]));
+  }, []);
+  useEffect(loadRecent, [loadRecent]);
+
+  useEffect(() => {
+    if (stage !== "reading") return;
+    setStep(0);
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 2600);
+    return () => clearInterval(t);
+  }, [stage]);
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const img = await toJpeg(file);
+      setImage(img);
+      setStage("reading");
+      window.scrollTo({ top: 0 });
+      const r = await fetch("/api/extract", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ image: img }),
+      });
+      const j = await r.json().catch(() => ({ error: "Server error" }));
+      if (!r.ok) throw new Error(j.error);
+      setData(j);
+      setStage("review");
+    } catch (err) {
+      setStage("idle");
+      setToast({ msg: (err as Error).message || "Couldn't read the photo", tone: "err" });
+    }
+  }
+
+  async function save() {
+    if (!data) return;
+    setStage("saving");
+    try {
+      const r = await fetch("/api/scans", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ image, data }),
+      });
+      const j = await r.json().catch(() => ({ error: "Server error" }));
+      if (!r.ok) throw new Error(j.error);
+      setToast({ msg: "Saved · ready on Desk", tone: "ok" });
+      setData(null);
+      setImage("");
+      setStage("idle");
+      loadRecent();
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      setStage("review");
+      setToast({ msg: (err as Error).message || "Save failed, try again", tone: "err" });
+    }
+  }
+
+  const setField = (k: keyof Invoice, v: string) => setData((d) => d && { ...d, [k]: v });
+  const setItem = (i: number, k: keyof Item, v: string) =>
+    setData((d) => d && { ...d, items: d.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)) });
+
+  const pickers = (
+    <>
+      <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+      <input ref={gal} type="file" accept="image/*" hidden onChange={onFile} />
+    </>
+  );
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <>
+      <Header />
+      <Toast toast={toast} onDone={clearToast} />
+      {pickers}
+      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-32 pt-5">
+        {stage === "idle" && (
+          <div className="animate-up space-y-6">
+            <div>
+              <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">Scan an invoice</h1>
+              <p className="mt-1 text-[15px] text-black/55">Snap it here. The fields appear on the office desk, ready to copy.</p>
+            </div>
+
+            <button
+              onClick={() => cam.current?.click()}
+              className="group relative block w-full overflow-hidden rounded-[28px] bg-brand p-6 text-left shadow-[0_10px_30px_-10px_rgba(229,181,44,0.8)] transition active:scale-[0.98]"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+              <div className="absolute -right-10 -top-10 size-44 rounded-full bg-white/25" />
+              <div className="absolute -bottom-16 right-12 size-36 rounded-full bg-white/15" />
+              <span className="relative grid size-16 place-items-center rounded-2xl bg-ink text-brand shadow-lg">
+                <CameraIcon width={30} height={30} />
+              </span>
+              <span className="relative mt-8 block text-[22px] font-extrabold tracking-tight">Open camera</span>
+              <span className="relative mt-0.5 flex items-center gap-1 text-sm font-semibold text-black/60">
+                Photo of the full page <ChevronIcon width={16} height={16} />
+              </span>
+            </button>
+
+            <button
+              onClick={() => gal.current?.click()}
+              className="card flex w-full items-center gap-3 px-4 py-3.5 text-left transition active:scale-[0.99]"
             >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+              <span className="grid size-10 place-items-center rounded-xl bg-black/5"><ImageIcon /></span>
+              <span className="flex-1">
+                <span className="block font-bold">Choose from gallery</span>
+                <span className="block text-sm text-black/50">Use a photo you already took</span>
+              </span>
+              <ChevronIcon className="text-black/30" />
+            </button>
+
+            <div className="flex gap-2 overflow-x-auto pb-1 text-[13px] font-semibold text-black/60 [scrollbar-width:none]">
+              {["☀️ Good light", "📄 Whole page in frame", "🤚 Hold steady", "🚫 No shadow"].map((t) => (
+                <span key={t} className="shrink-0 rounded-full bg-white px-3 py-1.5 ring-1 ring-black/5">{t}</span>
+              ))}
+            </div>
+
+            <section>
+              <div className="mb-2 flex items-baseline justify-between">
+                <h2 className="text-[17px] font-extrabold tracking-tight">Recently saved</h2>
+                <Link href="/desk" className="text-sm font-bold text-ok">See all</Link>
+              </div>
+              {recent === null ? (
+                <div className="card h-40 animate-pulse" />
+              ) : recent.length === 0 ? (
+                <div className="card px-4 py-8 text-center text-sm text-black/45">Nothing yet. Your scans will show up here.</div>
+              ) : (
+                <div className="card divide-y divide-black/5 overflow-hidden">
+                  {recent.map((r) => {
+                    const total = fieldKeys(r.data).length;
+                    const left = total - r.copied.filter((k) => fieldKeys(r.data).includes(k)).length;
+                    return (
+                      <Link key={r.id} href={`/desk/${r.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-black/[0.03]">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-bold">{r.data.supplier_name || "Unknown supplier"}</div>
+                          <div className="truncate text-[13px] text-black/50">
+                            {r.data.invoice_no || "No invoice no"} · {timeAgo(r.created_at)}
+                          </div>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${r.done || left === 0 ? "bg-ok-soft text-ok" : "bg-brand/30 text-[#8a6500]"}`}>
+                          {r.done || left === 0 ? "Done" : "To fill"}
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {stage === "reading" && (
+          <div className="animate-up space-y-5">
+            <div className="relative overflow-hidden rounded-[28px] bg-ink">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image} alt="" className="max-h-[62vh] w-full object-contain opacity-70" />
+              <div className="absolute inset-x-0 h-1 animate-scan bg-brand shadow-[0_0_24px_6px_rgba(248,203,70,0.7)]" />
+              <div className="pointer-events-none absolute inset-3 rounded-[20px] border-2 border-dashed border-white/25" />
+            </div>
+            <div className="card p-5">
+              <div className="flex items-center gap-3">
+                <span className="size-5 animate-spin rounded-full border-[3px] border-black/10 border-t-ink" />
+                <div className="text-[17px] font-extrabold tracking-tight">Reading invoice…</div>
+              </div>
+              <ol className="mt-4 space-y-2.5">
+                {STEPS.map((s, i) => (
+                  <li key={s} className={`flex items-center gap-2.5 text-sm font-semibold transition ${i <= step ? "text-ink" : "text-black/30"}`}>
+                    <span className={`grid size-5 place-items-center rounded-full ${i < step ? "bg-ok text-white" : i === step ? "bg-brand" : "bg-black/5"}`}>
+                      {i < step && <CheckIcon width={12} height={12} strokeWidth={3.5} />}
+                    </span>
+                    {s}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        )}
+
+        {(stage === "review" || stage === "saving") && data && (
+          <Review data={data} image={image} setField={setField} setItem={setItem} setData={setData} />
+        )}
       </main>
+
+      {(stage === "review" || stage === "saving") && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/5 bg-white/90 px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-xl gap-3">
+            <button
+              onClick={() => cam.current?.click()}
+              disabled={stage === "saving"}
+              className="rounded-2xl px-5 py-4 font-bold ring-1 ring-black/10 transition active:scale-[0.98] disabled:opacity-40"
+            >
+              Retake
+            </button>
+            <button
+              onClick={save}
+              disabled={stage === "saving"}
+              className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-ok py-4 text-[17px] font-extrabold text-white shadow-[0_8px_20px_-8px_rgba(12,131,31,0.8)] transition active:scale-[0.98] disabled:opacity-70"
+            >
+              {stage === "saving" ? (
+                <span className="size-5 animate-spin rounded-full border-[3px] border-white/30 border-t-white" />
+              ) : (
+                <CheckIcon strokeWidth={3} />
+              )}
+              {stage === "saving" ? "Saving…" : "Save to Desk"}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Review({
+  data, image, setField, setItem, setData,
+}: {
+  data: Invoice;
+  image: string;
+  setField: (k: keyof Invoice, v: string) => void;
+  setItem: (i: number, k: keyof Item, v: string) => void;
+  setData: React.Dispatch<React.SetStateAction<Invoice | null>>;
+}) {
+  const [zoom, setZoom] = useState(false);
+  const warnings = checkInvoice(data);
+  const group = (g: (typeof GROUPS)[number]) => (
+    <section key={g.title} className="card p-4">
+      <h3 className="mb-3 text-[15px] font-extrabold tracking-tight">{g.title}</h3>
+      <div className="grid grid-cols-2 gap-2.5">
+        {g.fields.map((f) => (
+          <Field
+            key={f.key}
+            label={f.label}
+            value={data[f.key]}
+            numeric={NUMERIC.has(f.key)}
+            wide={f.key === "supplier_name" || f.key === "invoice_no" || f.key === "transport_mode" || f.key === "invoice_total"}
+            onChange={(v) => setField(f.key, v)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="animate-up space-y-4">
+      <div className="card flex items-center gap-3 p-3">
+        <button onClick={() => setZoom(true)} className="shrink-0 overflow-hidden rounded-xl ring-1 ring-black/10">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={image} alt="Scanned document" className="h-16 w-12 object-cover" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[17px] font-extrabold tracking-tight">{data.supplier_name || "Review details"}</div>
+          <div className="text-sm text-black/50">
+            {rupees(data.invoice_total) || "Check every field"} · tap photo to compare
+          </div>
+        </div>
+      </div>
+
+      {warnings.length ? (
+        <div className="flex gap-3 rounded-2xl bg-[#fff4e0] p-4 ring-1 ring-[#f3d49a]">
+          <AlertIcon className="mt-0.5 shrink-0 text-[#b26a00]" />
+          <div>
+            <div className="font-bold text-[#7a4a00]">Please double-check</div>
+            <ul className="mt-1 space-y-0.5 text-sm text-[#8a5a10]">
+              {warnings.map((w) => <li key={w}>• {w}</li>)}
+            </ul>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-3 rounded-2xl bg-ok-soft p-4 ring-1 ring-ok/15">
+          <span className="grid size-6 place-items-center rounded-full bg-ok text-white"><CheckIcon width={14} height={14} strokeWidth={3.5} /></span>
+          <div className="text-sm font-semibold text-ok">Totals match. Looks good to save.</div>
+        </div>
+      )}
+
+      {group(GROUPS[0])}
+      {group(GROUPS[1])}
+
+      <section className="card p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-[15px] font-extrabold tracking-tight">Items <span className="text-black/35">· {data.items.length}</span></h3>
+          <button
+            onClick={() => setData((d) => d && { ...d, items: [...d.items, { ...EMPTY_ITEM }] })}
+            className="flex items-center gap-1 rounded-full bg-black/5 px-3 py-1.5 text-[13px] font-bold"
+          >
+            <PlusIcon width={14} height={14} strokeWidth={3} /> Add
+          </button>
+        </div>
+        <div className="space-y-3">
+          {data.items.map((it, i) => (
+            <div key={i} className="rounded-xl bg-canvas p-2.5">
+              <div className="mb-2 flex items-center justify-between px-1">
+                <span className="text-xs font-bold uppercase tracking-wide text-black/45">Item {i + 1}</span>
+                <button
+                  aria-label={`Remove item ${i + 1}`}
+                  onClick={() => setData((d) => d && { ...d, items: d.items.filter((_, j) => j !== i) })}
+                  className="text-black/35 hover:text-[#d63b3b]"
+                >
+                  <TrashIcon width={16} height={16} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {ITEM_FIELDS.map((f) => (
+                  <Field
+                    key={f.key}
+                    label={f.label}
+                    value={it[f.key]}
+                    numeric={NUMERIC.has(f.key)}
+                    wide={f.key === "description" || f.key === "part_no"}
+                    onChange={(v) => setItem(i, f.key, v)}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+          {!data.items.length && <p className="py-3 text-center text-sm text-black/45">No items found.</p>}
+        </div>
+      </section>
+
+      {group(GROUPS[2])}
+
+      {zoom && (
+        <button onClick={() => setZoom(false)} className="fixed inset-0 z-50 overflow-auto bg-black/90 p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={image} alt="Scanned document" className="mx-auto w-full max-w-3xl rounded-xl" />
+          <span className="fixed right-4 top-[calc(env(safe-area-inset-top)+12px)] rounded-full bg-white px-4 py-2 text-sm font-bold">Close</span>
+        </button>
+      )}
     </div>
+  );
+}
+
+function Field({
+  label, value, onChange, numeric, wide,
+}: { label: string; value: string; onChange: (v: string) => void; numeric?: boolean; wide?: boolean }) {
+  return (
+    <label
+      className={`block rounded-xl bg-white px-3 py-2 ring-1 transition focus-within:ring-2 focus-within:ring-ink ${
+        value ? "ring-black/10" : "ring-[#f0b84a] bg-[#fffaf0]"
+      } ${wide ? "col-span-2" : ""}`}
+    >
+      <span className="block text-[11px] font-bold uppercase tracking-wide text-black/45">{label}</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        inputMode={numeric ? "decimal" : undefined}
+        placeholder="Not found"
+        className="w-full bg-transparent text-[16px] font-semibold outline-none placeholder:font-medium placeholder:text-black/25"
+      />
+    </label>
   );
 }

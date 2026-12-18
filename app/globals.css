@@ -1,26 +1,42 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+@theme {
+  --color-brand: #f8cb46;
+  --color-ink: #1c1c1c;
+  --color-ok: #0c831f;
+  --color-ok-soft: #eaf7ed;
+  --color-canvas: #f4f5f7;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  --animate-scan: scan 1.6s ease-in-out infinite alternate;
+  --animate-pop: pop 0.28s ease-out;
+  --animate-up: up 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes scan {
+    from { top: 3%; }
+    to { top: 95%; }
+  }
+  @keyframes pop {
+    0% { transform: scale(0.97); }
+    60% { transform: scale(1.015); }
+    100% { transform: scale(1); }
+  }
+  @keyframes up {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
   }
 }
 
+html {
+  background: var(--color-canvas);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.card {
+  @apply rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_16px_rgba(0,0,0,0.04)] ring-1 ring-black/5;
 }
