@@ -1,37 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Webcam } from "@/components/Webcam";
 import { checkInvoice } from "@/lib/checks";
 import { PhotoMarks } from "@/components/PhotoMarks";
-import { loadImage, rotateBoxes, rotateJpeg } from "@/lib/rotate";
+import { ACCEPT, MAX_PAGES, prepare, readFile, type Page } from "@/lib/files";
+import { rotateBoxes, rotateJpeg } from "@/lib/rotate";
 import { EMPTY_ITEM, GROUPS, ITEM_FIELDS, fieldKeys, type Invoice, type Item } from "@/lib/schema";
 import {
   AlertIcon, CameraIcon, CheckIcon, ChevronIcon, Header, ImageIcon, PlusIcon, RotateIcon, Toast, TrashIcon,
   rupees, timeAgo, type ToastMsg,
 } from "@/components/ui";
 
-type Stage = "idle" | "turn" | "reading" | "review" | "saving";
+type Stage = "idle" | "opening" | "pages" | "turn" | "reading" | "review" | "saving";
 type Row = { id: string; created_at: string; data: Invoice; copied: string[]; done: boolean };
 
 const NUMERIC = new Set(["qty", "rate", "amount", "taxable_value", "cgst", "sgst", "igst", "total_tax", "invoice_total"]);
-
-/** Shrink the photo to a JPEG the AI reads well and that uploads fast on 4G. */
-async function toJpeg(file: File, max = 2000) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await loadImage(url);
-    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.naturalWidth * s);
-    c.height = Math.round(img.naturalHeight * s);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return { img: c.toDataURL("image/jpeg", 0.85), sideways: c.width > c.height };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 const STEPS = ["Finding invoice details", "Reading line items", "Checking tax totals", "Almost there"];
 
@@ -45,6 +30,12 @@ export default function ScanPage() {
   const cam = useRef<HTMLInputElement>(null);
   const gal = useRef<HTMLInputElement>(null);
   const turning = useRef(false);
+  const opening = useRef(false);
+  const source = useRef<{ pages: Page[]; turns: number }>({ pages: [], turns: 0 }); // what the AI reads
+  const [choices, setChoices] = useState<Page[]>([]); // PDF pages / Excel sheets to pick from
+  const [picked, setPicked] = useState<number[]>([]);
+  const [uploaded, setUploaded] = useState(false); // file on a computer: offer Cancel instead of Retake
+  const [dragging, setDragging] = useState(false);
   const [desktop, setDesktop] = useState(false);
   const [webcam, setWebcam] = useState(false);
   // Team setting (Settings page). Last known value is kept on the device so the button doesn't flicker.
@@ -86,41 +77,66 @@ export default function ScanPage() {
     return () => clearInterval(t);
   }, [stage]);
 
-  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+  function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) openFile(file);
+  }
+
+  /** Photo, PDF or Excel: read it straight away, or first ask which pages / which way up. */
+  async function openFile(file: File) {
+    if (opening.current) return;
+    opening.current = true;
+    setUploaded(desktop);
+    setWebcam(false);
+    setStage("opening");
     try {
-      const { img, sideways } = await toJpeg(file);
-      if (!sideways) return read(img);
-      // Wider than tall: probably clicked sideways. Let them turn it before the AI reads it.
-      setImage(img);
-      setStage("turn");
+      const all = await readFile(file);
       window.scrollTo({ top: 0 });
+      if (all.length > 1) {
+        setChoices(all);
+        setPicked([0]);
+        setStage("pages");
+      } else start(all);
     } catch (err) {
-      setToast({ msg: (err as Error).message, tone: "err" });
+      setStage("idle");
+      setToast({ msg: (err as Error).message || "Couldn't open this file", tone: "err" });
+    } finally {
+      opening.current = false;
     }
   }
 
-  /** again = re-reading the photo on the review screen: if it fails, the current details stay. */
-  async function read(img: string, again = false) {
+  /** Wider than tall: probably clicked sideways. Let them turn it before the AI reads it. */
+  function start(pages: Page[]) {
+    source.current = { pages, turns: 0 };
+    if (pages.length === 1 && pages[0].sideways) {
+      setImage(pages[0].img);
+      setStage("turn");
+    } else read();
+  }
+
+  /** Reads source.current. again = from the review screen: if it fails, the current details stay. */
+  async function read(again = false) {
     setWebcam(false);
+    const { pages, turns } = source.current;
     try {
-      setImage(img);
+      const p = await prepare(pages, turns);
+      setImage(p.image);
       setStage("reading");
       window.scrollTo({ top: 0 });
+      const isFile = pages.length > 1 || !!p.text;
       const r = await fetch("/api/extract", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ image: img }),
+        body: JSON.stringify(isFile ? { images: p.images, text: p.text } : { image: p.image }),
       });
-      const j = await r.json().catch(() => ({ error: "Server error" }));
+      const j = await r.json().catch(() => ({ error: r.status === 504 ? "This took too long to read. Try fewer pages" : "Server error" }));
       if (!r.ok) throw new Error(j.error);
       setData(j);
       setStage("review");
     } catch (err) {
       setStage(again ? "review" : "idle");
-      setToast({ msg: (err as Error).message || "Couldn't read the photo", tone: "err" });
+      setToast({ msg: (err as Error).message || "Couldn't read this document", tone: "err" });
     }
   }
 
@@ -130,6 +146,7 @@ export default function ScanPage() {
     turning.current = true;
     try {
       setImage(await rotateJpeg(image, by));
+      source.current.turns += by;
       setData((d) => d && { ...d, boxes: rotateBoxes(d.boxes ?? [], by) });
     } catch {
       setToast({ msg: "Couldn't turn the photo", tone: "err" });
@@ -137,6 +154,28 @@ export default function ScanPage() {
       turning.current = false;
     }
   }
+
+  // Drag and drop anywhere on the page. Always stop the browser from opening the file and losing this page.
+  const onDrop = useEffectEvent((files: FileList) => {
+    setDragging(false);
+    if (stage !== "idle") setToast({ msg: "Finish this invoice first, then drop the next one", tone: "err" });
+    else if (files.length > 1) setToast({ msg: "Please drop one file at a time", tone: "err" });
+    else if (files[0]) openFile(files[0]);
+  });
+  useEffect(() => {
+    const isFile = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const over = (e: DragEvent) => { if (isFile(e)) { e.preventDefault(); setDragging(true); } };
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false); };
+    const drop = (e: DragEvent) => { if (isFile(e)) { e.preventDefault(); onDrop(e.dataTransfer!.files); } };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
 
   async function save() {
     if (!data) return;
@@ -168,7 +207,7 @@ export default function ScanPage() {
   const pickers = (
     <>
       <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
-      <input ref={gal} type="file" accept="image/*" hidden onChange={onFile} />
+      <input ref={gal} type="file" accept={desktop ? ACCEPT : "image/*"} hidden onChange={onFile} />
     </>
   );
 
@@ -177,8 +216,16 @@ export default function ScanPage() {
       <Header />
       <Toast toast={toast} onDone={clearToast} />
       {pickers}
-      {webcam && <Webcam onCapture={(img) => read(img)} onClose={() => setWebcam(false)} />}
-      <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-32 pt-5">
+      {webcam && <Webcam onCapture={(img) => { source.current = { pages: [{ img, text: "", name: "Webcam", sideways: false }], turns: 0 }; setUploaded(false); read(); }} onClose={() => setWebcam(false)} />}
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-black/50 p-6">
+          <div className="w-full max-w-lg rounded-[28px] border-4 border-dashed border-ink/60 bg-brand px-8 py-16 text-center">
+            <div className="text-[26px] font-extrabold tracking-tight">Drop the invoice here</div>
+            <div className="mt-1 font-semibold text-black/60">PDF, Excel or photo</div>
+          </div>
+        </div>
+      )}
+      <main className={`mx-auto w-full flex-1 px-4 pb-32 pt-5 ${stage === "pages" ? "max-w-4xl" : "max-w-xl"}`}>
         {stage === "idle" && (
           <div className="animate-up space-y-6">
             <div>
@@ -203,12 +250,12 @@ export default function ScanPage() {
 
             <button
               onClick={() => gal.current?.click()}
-              className="card flex w-full items-center gap-3 px-4 py-3.5 text-left transition active:scale-[0.99]"
+              className={`card flex w-full items-center gap-3 px-4 text-left transition active:scale-[0.99] ${desktop ? "border-2 border-dashed border-black/15 py-7 hover:border-brand hover:bg-[#fffbea]" : "py-3.5"}`}
             >
               <span className="grid size-10 place-items-center rounded-xl bg-black/5"><ImageIcon /></span>
               <span className="flex-1">
-                <span className="block font-bold">{desktop ? "Upload a photo" : "Choose from gallery"}</span>
-                <span className="block text-sm text-black/50">{desktop ? "A photo saved on this computer" : "Use a photo you already took"}</span>
+                <span className="block font-bold">{desktop ? "Upload PDF, Excel or photo" : "Choose from gallery"}</span>
+                <span className="block text-sm text-black/50">{desktop ? "Click to choose, or drag and drop the file here" : "Use a photo you already took"}</span>
               </span>
               <ChevronIcon className="text-black/30" />
             </button>
@@ -267,6 +314,60 @@ export default function ScanPage() {
           </div>
         )}
 
+        {stage === "opening" && (
+          <div className="card flex items-center gap-3 p-5">
+            <span className="size-5 animate-spin rounded-full border-[3px] border-black/10 border-t-ink" />
+            <div className="text-[17px] font-extrabold tracking-tight">Opening file…</div>
+          </div>
+        )}
+
+        {stage === "pages" && (
+          <div className="animate-up space-y-4">
+            <div>
+              <h1 className="text-[24px] font-extrabold leading-tight tracking-tight">Which pages are this invoice?</h1>
+              <p className="mt-1 text-[15px] text-black/55">
+                Click to select, up to {MAX_PAGES}. Leave out Duplicate and Triplicate copies.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {choices.map((c, i) => {
+                const on = picked.includes(i);
+                return (
+                  <button
+                    key={i}
+                    aria-pressed={on}
+                    disabled={!on && picked.length >= MAX_PAGES}
+                    onClick={() => setPicked((p) => (on ? p.filter((x) => x !== i) : [...p, i].sort((a, b) => a - b)))}
+                    className={`card overflow-hidden text-left transition disabled:opacity-40 ${on ? "ring-4 ring-ok" : "hover:ring-2 hover:ring-brand"}`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={c.img} alt={c.name} className="h-56 w-full bg-white object-contain p-1" />
+                    <span className={`flex items-center gap-2 px-3 py-2 text-sm font-bold ${on ? "bg-ok text-white" : "bg-black/5"}`}>
+                      <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                      {on && <CheckIcon width={16} height={16} strokeWidth={3.5} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => { setChoices([]); setStage("idle"); }}
+                className="rounded-2xl bg-white px-5 py-4 font-bold ring-1 ring-black/10 transition active:scale-[0.98]"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={!picked.length}
+                onClick={() => { start(picked.map((i) => choices[i])); setChoices([]); }}
+                className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-ok py-4 text-[17px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-40"
+              >
+                <CheckIcon strokeWidth={3} /> Read invoice
+              </button>
+            </div>
+          </div>
+        )}
+
         {stage === "turn" && (
           <div className="animate-up space-y-4">
             <div>
@@ -293,7 +394,7 @@ export default function ScanPage() {
                 Cancel
               </button>
               <button
-                onClick={() => !turning.current && read(image)}
+                onClick={() => !turning.current && read()}
                 className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-ok py-4 text-[17px] font-extrabold text-white transition active:scale-[0.98]"
               >
                 <CheckIcon strokeWidth={3} /> Read invoice
@@ -330,7 +431,7 @@ export default function ScanPage() {
         )}
 
         {(stage === "review" || stage === "saving") && data && (
-          <Review data={data} image={image} onRotate={() => rotate(1)} onReadAgain={() => read(image, true)} busy={stage === "saving"} setField={setField} setItem={setItem} setData={setData} />
+          <Review data={data} image={image} onRotate={() => rotate(1)} onReadAgain={() => !turning.current && read(true)} busy={stage === "saving"} setField={setField} setItem={setItem} setData={setData} />
         )}
       </main>
 
@@ -338,11 +439,11 @@ export default function ScanPage() {
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/5 bg-white/90 px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3 backdrop-blur-xl">
           <div className="mx-auto flex max-w-xl gap-3">
             <button
-              onClick={openCamera}
+              onClick={uploaded ? () => { setStage("idle"); setImage(""); setData(null); } : openCamera}
               disabled={stage === "saving"}
               className="rounded-2xl px-5 py-4 font-bold ring-1 ring-black/10 transition active:scale-[0.98] disabled:opacity-40"
             >
-              Retake
+              {uploaded ? "Cancel" : "Retake"}
             </button>
             <button
               onClick={save}
@@ -404,6 +505,7 @@ function Review({
   );
 
   return (
+    <>
     <div className="animate-up space-y-4">
       <div className="card flex items-center gap-3 p-3">
         <button onClick={() => setZoom(true)} className="shrink-0 overflow-hidden rounded-xl ring-1 ring-black/10">
@@ -493,14 +595,16 @@ function Review({
       </section>
 
       {group(GROUPS[2])}
+    </div>
 
+      {/* outside the animated box: inside it, "fixed" would not cover the whole screen */}
       {zoom && (
         <div className="fixed inset-0 z-50 flex flex-col gap-2 bg-black/90 p-3 pt-[calc(env(safe-area-inset-top)+12px)]">
           <button onClick={() => setZoom(false)} className="self-end rounded-full bg-white px-4 py-2 text-sm font-bold">Close</button>
           <PhotoMarks image={image} boxes={data.boxes ?? []} active={focused} labels={labels} onRotate={rotate} className="mx-auto min-h-0 w-full max-w-3xl flex-1" />
         </div>
       )}
-    </div>
+    </>
   );
 }
 

@@ -48,7 +48,7 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
                 ? "cursor-default border-[#c3d0de] bg-white/60 text-[#a3b1c2]"
                 : isCopied
                   ? "border-ok bg-ok-soft font-semibold text-ok"
-                  : "border-[#8ba3c0] bg-white text-[#14263b] hover:border-[#d9a400] hover:bg-[#fffbea] hover:shadow-[0_0_0_2px_rgba(248,203,70,0.55)]"
+                  : "border-[#d9a400] bg-todo text-[#14263b] hover:bg-[#ffe88a] hover:shadow-[0_0_0_2px_rgba(248,203,70,0.55)]"
             } ${isFlash ? "animate-pop" : ""}`}
           >
             <span className="min-w-0 flex-1 truncate">{val || "—"}</span>
@@ -107,7 +107,7 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
           onMouseEnter={() => onHover?.(key)}
           title={value ? `Click to copy: ${value}` : ""}
           className={`flex h-[28px] w-full items-center gap-1 px-1.5 text-left font-mono text-[12.5px] transition ${
-            !value ? "cursor-default text-[#a3b1c2]" : isCopied ? "bg-ok-soft font-semibold text-ok" : "hover:bg-[#fffbea] hover:shadow-[inset_0_0_0_2px_rgba(248,203,70,0.8)]"
+            !value ? "cursor-default text-[#a3b1c2]" : isCopied ? "bg-ok-soft font-semibold text-ok" : "bg-todo hover:bg-[#ffe88a] hover:shadow-[inset_0_0_0_2px_rgba(217,164,0,0.8)]"
           } ${flash === key ? "animate-pop" : ""}`}
         >
           <span className="min-w-0 flex-1 truncate">{value || ""}</span>
@@ -124,7 +124,7 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
         <div className="flex items-center gap-3 border-b border-[#b7c7d8] bg-gradient-to-b from-[#f4f7fb] to-[#dfe7f0] px-4 py-2.5">
           <span className="text-[19px] font-bold italic tracking-tight text-[#3a5776]">Gate Entry against PO</span>
           <span className="ml-auto rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-[#5b7798] ring-1 ring-[#c3d0de]">
-            Click a box to copy · paste in the same box in SAP
+            Yellow = not copied yet · Green = copied
           </span>
         </div>
 
@@ -229,7 +229,7 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
                   ))}
                   {/* ponytail: beyond the columns visible in the SAP photo; kept so staff can check qty and amount */}
                   {["Qty (bill)", "Amount (bill)"].map((h) => (
-                    <th key={h} className="truncate border-r border-[#c9d5e2] bg-[#fff6d6] px-1.5 py-1.5 font-semibold text-[#7a5c00]" title="From the bill, for checking">{h}</th>
+                    <th key={h} className="truncate border-r border-[#c9d5e2] bg-[#dfe5ec] px-1.5 py-1.5 font-semibold italic text-[#5b6b7d]" title="From the bill, for checking">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -245,7 +245,7 @@ export function SapView({ data, copied, flash, onCopy, onHover }: Props) {
                         disabled={!v("po_no")}
                         onClick={() => onCopy("po_no", v("po_no"))}
                         onMouseEnter={() => onHover?.("po_no")}
-                        className={`flex h-[28px] w-full items-center px-1.5 text-left font-mono transition ${copied.includes("po_no") ? "bg-ok-soft font-semibold text-ok" : "hover:bg-[#fffbea]"}`}
+                        className={`flex h-[28px] w-full items-center px-1.5 text-left font-mono transition ${copied.includes("po_no") ? "bg-ok-soft font-semibold text-ok" : v("po_no") ? "bg-todo hover:bg-[#ffe88a]" : ""}`}
                       >
                         {v("po_no")}
                       </button>

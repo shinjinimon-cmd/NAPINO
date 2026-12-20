@@ -170,11 +170,11 @@ function DocPage() {
         onClick={() => copy(key, value)}
         onMouseEnter={() => setActive(key)}
         className={`group flex w-full items-center gap-3 px-4 py-3 text-left transition disabled:cursor-default ${
-          isCopied ? "bg-ok-soft" : "hover:bg-black/[0.025] active:bg-black/[0.05]"
+          isCopied ? "bg-ok-soft" : value ? "bg-todo hover:bg-[#ffe88a] active:bg-[#ffe070]" : ""
         } ${flash === key ? "animate-pop" : ""}`}
       >
         <div className="min-w-0 flex-1">
-          <div className={`text-[11px] font-bold uppercase tracking-wide ${isCopied ? "text-ok/80" : "text-black/45"}`}>{label}</div>
+          <div className={`text-[11px] font-bold uppercase tracking-wide ${isCopied ? "text-ok/80" : value ? "text-black/60" : "text-black/45"}`}>{label}</div>
           <div className={`break-words text-[17px] font-semibold leading-snug ${value ? (isCopied ? "text-ok" : "text-ink") : "text-black/25"}`}>
             {value || "Not on document"}
           </div>
@@ -186,7 +186,7 @@ function DocPage() {
                 ? "bg-ink text-white"
                 : isCopied
                   ? "bg-ok text-white"
-                  : "bg-black/[0.05] text-black/60 group-hover:bg-ink group-hover:text-white"
+                  : "bg-white text-black/70 ring-1 ring-black/10 group-hover:bg-ink group-hover:text-white"
             }`}
           >
             {isCopied || flash === key ? <CheckIcon width={14} height={14} strokeWidth={3.5} /> : <CopyIcon width={14} height={14} />}
@@ -248,7 +248,10 @@ function DocPage() {
           <div className="card flex items-center gap-3 px-4 py-3">
             <div className="flex-1">
               <div className="flex items-baseline justify-between text-sm">
-                <span className="font-extrabold">{all ? "All fields copied 🎉" : `${n} of ${keys.length} copied`}</span>
+                <span className="font-extrabold">
+                  {all ? "All fields copied 🎉" : `${n} of ${keys.length} copied`}
+                  {!all && <span className="ml-2 rounded-full bg-todo px-2 py-0.5 text-xs ring-1 ring-[#e0b400]/50">{keys.length - n} left, in yellow</span>}
+                </span>
                 {n > 0 && (
                   <button onClick={() => setCopiedSync([])} className="text-xs font-bold text-black/40 hover:text-ink">Reset</button>
                 )}
