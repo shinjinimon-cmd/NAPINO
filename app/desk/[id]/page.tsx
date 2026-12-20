@@ -43,6 +43,15 @@ function DocPage() {
   const togglePhoto = () => setShowPhoto((v) => { localStorage.setItem("desk-photo", v ? "off" : "on"); return !v; });
   const [active, setActive] = useState("");
   const [copyTick, setCopyTick] = useState(0);
+  // Turned photo: remembered on this computer for this entry.
+  const [turns, setTurns] = useState(0);
+  useEffect(() => setTurns(Number(localStorage.getItem(`turn-${id}`)) || 0), [id]);
+  const rotate = () => {
+    const next = (turns + 1) % 4;
+    setTurns(next);
+    if (next) localStorage.setItem(`turn-${id}`, String(next));
+    else localStorage.removeItem(`turn-${id}`);
+  };
   const [toast, setToast] = useState<ToastMsg>(null);
   const latest = useRef<string[]>([]);
   const clearToast = useCallback(() => setToast(null), []);
@@ -143,6 +152,8 @@ function DocPage() {
         boxes={boxes}
         active={active}
         zoomSignal={copyTick}
+        turns={turns}
+        onRotate={rotate}
         copied={copied}
         labels={labels}
         onPick={(k) => valueOf(k) && copy(k, valueOf(k))}

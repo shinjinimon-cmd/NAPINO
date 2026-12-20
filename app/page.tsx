@@ -5,34 +5,32 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Webcam } from "@/components/Webcam";
 import { checkInvoice } from "@/lib/checks";
 import { PhotoMarks } from "@/components/PhotoMarks";
+import { loadImage, rotateBoxes, rotateJpeg } from "@/lib/rotate";
 import { EMPTY_ITEM, GROUPS, ITEM_FIELDS, fieldKeys, type Invoice, type Item } from "@/lib/schema";
 import {
-  AlertIcon, CameraIcon, CheckIcon, ChevronIcon, Header, ImageIcon, PlusIcon, Toast, TrashIcon,
+  AlertIcon, CameraIcon, CheckIcon, ChevronIcon, Header, ImageIcon, PlusIcon, RotateIcon, Toast, TrashIcon,
   rupees, timeAgo, type ToastMsg,
 } from "@/components/ui";
 
-type Stage = "idle" | "reading" | "review" | "saving";
+type Stage = "idle" | "turn" | "reading" | "review" | "saving";
 type Row = { id: string; created_at: string; data: Invoice; copied: string[]; done: boolean };
 
 const NUMERIC = new Set(["qty", "rate", "amount", "taxable_value", "cgst", "sgst", "igst", "total_tax", "invoice_total"]);
 
 /** Shrink the photo to a JPEG the AI reads well and that uploads fast on 4G. */
-function toJpeg(file: File, max = 2000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.naturalWidth * s);
-      c.height = Math.round(img.naturalHeight * s);
-      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/jpeg", 0.85));
-    };
-    img.onerror = () => reject(new Error("Couldn't open this image"));
-    img.src = url;
-  });
+async function toJpeg(file: File, max = 2000) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(url);
+    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * s);
+    c.height = Math.round(img.naturalHeight * s);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return { img: c.toDataURL("image/jpeg", 0.85), sideways: c.width > c.height };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 const STEPS = ["Finding invoice details", "Reading line items", "Checking tax totals", "Almost there"];
@@ -46,6 +44,7 @@ export default function ScanPage() {
   const [step, setStep] = useState(0);
   const cam = useRef<HTMLInputElement>(null);
   const gal = useRef<HTMLInputElement>(null);
+  const turning = useRef(false);
   const [desktop, setDesktop] = useState(false);
   const [webcam, setWebcam] = useState(false);
   // Team setting (Settings page). Last known value is kept on the device so the button doesn't flicker.
@@ -90,13 +89,23 @@ export default function ScanPage() {
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (file) read(() => toJpeg(file));
+    if (!file) return;
+    try {
+      const { img, sideways } = await toJpeg(file);
+      if (!sideways) return read(img);
+      // Wider than tall: probably clicked sideways. Let them turn it before the AI reads it.
+      setImage(img);
+      setStage("turn");
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      setToast({ msg: (err as Error).message, tone: "err" });
+    }
   }
 
-  async function read(getImage: () => Promise<string>) {
+  /** again = re-reading the photo on the review screen: if it fails, the current details stay. */
+  async function read(img: string, again = false) {
     setWebcam(false);
     try {
-      const img = await getImage();
       setImage(img);
       setStage("reading");
       window.scrollTo({ top: 0 });
@@ -110,8 +119,22 @@ export default function ScanPage() {
       setData(j);
       setStage("review");
     } catch (err) {
-      setStage("idle");
+      setStage(again ? "review" : "idle");
       setToast({ msg: (err as Error).message || "Couldn't read the photo", tone: "err" });
+    }
+  }
+
+  /** Turn the photo (and its highlight boxes) a quarter turn. Free: no AI call. */
+  async function rotate(by = 1) {
+    if (turning.current) return;
+    turning.current = true;
+    try {
+      setImage(await rotateJpeg(image, by));
+      setData((d) => d && { ...d, boxes: rotateBoxes(d.boxes ?? [], by) });
+    } catch {
+      setToast({ msg: "Couldn't turn the photo", tone: "err" });
+    } finally {
+      turning.current = false;
     }
   }
 
@@ -154,7 +177,7 @@ export default function ScanPage() {
       <Header />
       <Toast toast={toast} onDone={clearToast} />
       {pickers}
-      {webcam && <Webcam onCapture={(img) => read(async () => img)} onClose={() => setWebcam(false)} />}
+      {webcam && <Webcam onCapture={(img) => read(img)} onClose={() => setWebcam(false)} />}
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-32 pt-5">
         {stage === "idle" && (
           <div className="animate-up space-y-6">
@@ -244,6 +267,41 @@ export default function ScanPage() {
           </div>
         )}
 
+        {stage === "turn" && (
+          <div className="animate-up space-y-4">
+            <div>
+              <h1 className="text-[24px] font-extrabold leading-tight tracking-tight">Is the writing upright?</h1>
+              <p className="mt-1 text-[15px] text-black/55">This photo looks sideways. Turn it until you can read it normally.</p>
+            </div>
+            <div className="grid h-[52vh] place-items-center overflow-hidden rounded-[28px] bg-ink p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image} alt="Photo to turn" className="max-h-full max-w-full object-contain" style={{ maxHeight: "calc(52vh - 16px)" }} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <button onClick={() => rotate(-1)} className="card flex items-center justify-center gap-2 py-4 font-bold transition active:scale-[0.98]">
+                <RotateIcon className="-scale-x-100" /> Turn left
+              </button>
+              <button onClick={() => rotate(1)} className="card flex items-center justify-center gap-2 py-4 font-bold transition active:scale-[0.98]">
+                <RotateIcon /> Turn right
+              </button>
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => { setStage("idle"); setImage(""); setData(null); }}
+                className="rounded-2xl bg-white px-5 py-4 font-bold ring-1 ring-black/10 transition active:scale-[0.98]"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => !turning.current && read(image)}
+                className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-ok py-4 text-[17px] font-extrabold text-white transition active:scale-[0.98]"
+              >
+                <CheckIcon strokeWidth={3} /> Read invoice
+              </button>
+            </div>
+          </div>
+        )}
+
         {stage === "reading" && (
           <div className="animate-up space-y-5">
             <div className="relative overflow-hidden rounded-[28px] bg-ink">
@@ -272,7 +330,7 @@ export default function ScanPage() {
         )}
 
         {(stage === "review" || stage === "saving") && data && (
-          <Review data={data} image={image} setField={setField} setItem={setItem} setData={setData} />
+          <Review data={data} image={image} onRotate={() => rotate(1)} onReadAgain={() => read(image, true)} busy={stage === "saving"} setField={setField} setItem={setItem} setData={setData} />
         )}
       </main>
 
@@ -306,15 +364,20 @@ export default function ScanPage() {
 }
 
 function Review({
-  data, image, setField, setItem, setData,
+  data, image, onRotate, onReadAgain, busy, setField, setItem, setData,
 }: {
   data: Invoice;
   image: string;
+  onRotate: () => void;
+  onReadAgain: () => void;
+  busy: boolean;
   setField: (k: keyof Invoice, v: string) => void;
   setItem: (i: number, k: keyof Item, v: string) => void;
   setData: React.Dispatch<React.SetStateAction<Invoice | null>>;
 }) {
   const [zoom, setZoom] = useState(false);
+  const [turned, setTurned] = useState(false);
+  const rotate = () => { setTurned(true); onRotate(); };
   const [focused, setFocused] = useState(""); // last field tapped: shown red on the photo
   const warnings = checkInvoice(data);
   const labels: Record<string, string> = Object.fromEntries([
@@ -353,7 +416,19 @@ function Review({
             {rupees(data.invoice_total) || "Check every field"} · tap photo to see what was read
           </div>
         </div>
+        <button onClick={rotate} disabled={busy} aria-label="Rotate photo" className="flex shrink-0 flex-col items-center gap-0.5 rounded-xl bg-black/5 px-3 py-2 text-[11px] font-bold transition active:scale-95 disabled:opacity-40">
+          <RotateIcon width={18} height={18} /> Rotate
+        </button>
       </div>
+
+      {turned && (
+        <div className="flex items-center gap-3 rounded-2xl bg-[#fff4e0] p-3 pl-4 ring-1 ring-[#f3d49a]">
+          <p className="min-w-0 flex-1 text-sm text-[#8a5a10]">
+            <b className="text-[#7a4a00]">Photo was sideways? Read it again.</b> Numbers read from a sideways photo can be wrong. This replaces anything you typed.
+          </p>
+          <button onClick={onReadAgain} disabled={busy} className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-bold text-white disabled:opacity-40">Read again</button>
+        </div>
+      )}
 
       {warnings.length ? (
         <div className="flex gap-3 rounded-2xl bg-[#fff4e0] p-4 ring-1 ring-[#f3d49a]">
@@ -422,7 +497,7 @@ function Review({
       {zoom && (
         <div className="fixed inset-0 z-50 flex flex-col gap-2 bg-black/90 p-3 pt-[calc(env(safe-area-inset-top)+12px)]">
           <button onClick={() => setZoom(false)} className="self-end rounded-full bg-white px-4 py-2 text-sm font-bold">Close</button>
-          <PhotoMarks image={image} boxes={data.boxes ?? []} active={focused} labels={labels} className="mx-auto min-h-0 w-full max-w-3xl flex-1" />
+          <PhotoMarks image={image} boxes={data.boxes ?? []} active={focused} labels={labels} onRotate={rotate} className="mx-auto min-h-0 w-full max-w-3xl flex-1" />
         </div>
       )}
     </div>

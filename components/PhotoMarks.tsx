@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { RotateIcon } from "@/components/ui";
+import { rotateBoxes } from "@/lib/rotate";
 import type { Box } from "@/lib/schema";
 
 type Props = {
@@ -10,6 +12,10 @@ type Props = {
   active?: string;
   /** Changes on every copy: with Auto zoom on, the photo zooms in on `active`. */
   zoomSignal?: number;
+  /** Show the photo turned clockwise by this many 90° steps. */
+  turns?: number;
+  /** Adds a Rotate button. */
+  onRotate?: () => void;
   copied?: string[];
   labels?: Record<string, string>;
   onPick?: (field: string) => void;
@@ -20,13 +26,15 @@ type Props = {
  * The scanned photo with every extracted value boxed, like highlighter marks on the paper,
  * so staff can check each value against the original. Boxes come from the AI (0–1000 coords).
  */
-export function PhotoMarks({ image, boxes, active, zoomSignal, copied = [], labels = {}, onPick, className = "" }: Props) {
+export function PhotoMarks({ image, boxes, active, zoomSignal, turns = 0, onRotate, copied = [], labels = {}, onPick, className = "" }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [show, setShow] = useState(true);
   const [auto, setAuto] = useState(true);
   const [aim, setAim] = useState(0); // bumps to re-centre on the active box even when zoom/active didn't change
-  const valid = boxes.filter((b) => b.x1 > b.x0 && b.y1 > b.y0);
+  const [size, setSize] = useState({ w: 1, h: 1 });
+  const sideways = turns % 2 !== 0;
+  const valid = rotateBoxes(boxes, turns).filter((b) => b.x1 > b.x0 && b.y1 > b.y0);
   const activeBox = valid.find((b) => b.field === active);
 
   useEffect(() => setAuto(localStorage.getItem("photo-autozoom") !== "off"), []);
@@ -62,7 +70,7 @@ export function PhotoMarks({ image, boxes, active, zoomSignal, copied = [], labe
       left: s.scrollLeft + r.left - sr.left - sr.width / 2 + r.width / 2,
       behavior: "smooth",
     });
-  }, [active, zoom, aim]);
+  }, [active, zoom, aim, turns]);
 
   return (
     <div className={`flex min-h-0 flex-col overflow-hidden rounded-2xl bg-[#1b1b1b] ring-1 ring-black/10 ${className}`}>
@@ -70,7 +78,7 @@ export function PhotoMarks({ image, boxes, active, zoomSignal, copied = [], labe
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand" /> To check</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-[#22c55e]" /> Copied</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-[#ef4444]" /> Now</span>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1 whitespace-nowrap">
           <button
             onClick={toggleAuto}
             title="When a value is copied, zoom the photo onto it"
@@ -84,6 +92,11 @@ export function PhotoMarks({ image, boxes, active, zoomSignal, copied = [], labe
           {activeBox && (
             <button onClick={zoomIn} title="Zoom in on the red box" className="rounded-full bg-[#ef4444] px-2.5 py-1 text-white hover:bg-[#dc2626]">
               🔍 Zoom here
+            </button>
+          )}
+          {onRotate && (
+            <button onClick={onRotate} title="Turn the photo to the right" className="flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 hover:bg-white/20">
+              <RotateIcon width={13} height={13} strokeWidth={2.5} /> Rotate
             </button>
           )}
           <button onClick={() => setShow((v) => !v)} className="rounded-full bg-white/10 px-2.5 py-1 hover:bg-white/20">
@@ -103,9 +116,19 @@ export function PhotoMarks({ image, boxes, active, zoomSignal, copied = [], labe
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
-        <div className="relative" style={{ width: `${zoom * 100}%` }}>
+        <div className="relative overflow-hidden" style={{ width: `${zoom * 100}%`, aspectRatio: sideways ? `${size.h} / ${size.w}` : undefined }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={image} alt="Scanned document" className="block w-full select-none" draggable={false} />
+          <img
+            src={image}
+            alt="Scanned document"
+            draggable={false}
+            ref={(el) => { if (el?.naturalWidth && (el.naturalWidth !== size.w || el.naturalHeight !== size.h)) setSize({ w: el.naturalWidth, h: el.naturalHeight }); }}
+            onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+            className={`block max-w-none select-none ${sideways ? "absolute left-1/2 top-1/2" : "w-full"}`}
+            style={sideways
+              ? { width: `${(size.w / size.h) * 100}%`, transform: `translate(-50%, -50%) rotate(${turns * 90}deg)` }
+              : { transform: turns ? `rotate(${turns * 90}deg)` : undefined }}
+          />
           {show &&
             valid.map((b, i) => {
               const isActive = b.field === active;

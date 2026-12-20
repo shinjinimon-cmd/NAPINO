@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CameraIcon, CheckIcon } from "@/components/ui";
+import { CameraIcon, CheckIcon, RotateIcon } from "@/components/ui";
+import { rotateJpeg } from "@/lib/rotate";
 
 const ERRORS: Record<string, string> = {
   NotAllowedError: "Camera permission was blocked. Click the camera icon in the address bar, choose Allow, then press Try again.",
@@ -212,6 +213,12 @@ export function Webcam({ onCapture, onClose }: { onCapture: (dataUrl: string) =>
         {shot ? (
           <>
             <button onClick={() => setShot("")} className="rounded-2xl bg-white/10 px-6 py-4 font-bold hover:bg-white/20">Retake</button>
+            <button
+              onClick={() => rotateJpeg(shot, 1).then(setShot)}
+              className="flex items-center gap-2 rounded-2xl bg-white/10 px-6 py-4 font-bold hover:bg-white/20"
+            >
+              <RotateIcon /> Rotate
+            </button>
             <button
               onClick={() => onCapture(shot)}
               className="flex items-center gap-2 rounded-2xl bg-ok px-8 py-4 text-[17px] font-extrabold shadow-[0_8px_24px_-8px_rgba(12,131,31,0.9)] hover:brightness-110"
